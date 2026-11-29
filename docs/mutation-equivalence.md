@@ -825,3 +825,12 @@ coordinates below it by one (445→446, 481→482), each keeping its exact text,
 replacement. The Rust request shutdown clears the pending flag through
 `profiler_reset_clocks()`. No compile command, fixture symbol, context or equivalent changed;
 source and dependency hashes renew.
+
+## 2026-11-29 cc 1.11.3
+
+`cc`, which `build.rs` uses to compile the bridge and sampling C sources, moves from 1.11.2 to
+1.11.3. The release only documents the MSVC archiver's arguments and that the `Debug` output
+of its commands lists the environment on Unix; no compiler invocation changes. No first-party
+source, compile command, fixture symbol, context or equivalent changed. Only the `Cargo.lock`
+and documentation dependency hashes renew. The NTS and ZTS C mutation runs must still classify
+the same equivalents and kill every other mutant.
