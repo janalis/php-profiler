@@ -96,8 +96,8 @@ if ($units) {
         }
         echo "{$mode}: isolated automatic C bailout contract passed\n";
     }
-    // Without observers nothing raises a worker wrapper's deferred fatal error at its call's
-    // end, so its false result is checked too.
+    // Without observers only the sampling interrupt hook raises a worker wrapper's deferred
+    // fatal error at its call's end; where there is none, its false result is checked too.
     foreach (['worker-materialize', 'worker-end'] as $mode) {
         $processes = new ProcessGroups();
         try {
@@ -124,7 +124,7 @@ if ($units) {
                 "{$mode} without observers: automatic guard failed: {$result->status}: {$result->stdout}{$result->stderr}",
             );
         }
-        echo "{$mode}: worker wrapper returns false with the fatal error pending, without observers\n";
+        echo "{$mode}: worker wrapper's deferred fatal error checked without observers\n";
     }
     foreach (['decode', 'string', 'allowed', 'resolve', 'exact', 'ini'] as $mode) {
         $result = Process::run(

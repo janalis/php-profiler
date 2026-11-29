@@ -46,7 +46,6 @@ static int profiler_test_handle_count(void) {
 }
 #define zend_op_array_extension_handles profiler_test_handle_count()
 #define profiler_register profiler_register_observer
-#define profiler_register_closure_identity profiler_register_closure_identity_handle
 #ifndef __linux__
 #define profiler_fiber_cleanup profiler_test_counted_cleanup
 #define profiler_fiber_destroy profiler_test_counted_destroy
@@ -992,10 +991,12 @@ static PHP_FUNCTION(profiler_test_automatic_transports) {
     RETURN_TRUE;
 }
 /* With observers, the fcall end observer raises a fatal error the worker wrapper left pending
- * as its call returns. Without them nothing does there, so the wrapper's FrankenPHP-typed
- * false result and the still pending fatal error are visible; the flag is then cleared. */
+ * as its call returns; without them, the sampling interrupt hook does, where the platform has
+ * one. Elsewhere nothing does there, so the wrapper's FrankenPHP-typed false result and the
+ * still pending fatal error are visible; the flag is then cleared. */
+int profiler_sampling_supported(void);
 static bool automatic_worker_deferred_result(bool bailed, zval *result) {
-    if (profiler_observer_setting())
+    if (profiler_observer_setting() || profiler_sampling_supported())
         return bailed;
     bool correct = !bailed && Z_TYPE_P(result) == IS_FALSE && profiler_flags.pending_bailout;
     profiler_flags.pending_bailout = false;
@@ -1198,14 +1199,14 @@ int profiler_register(void) {
         profiler_test_guard_unregister();
     return result;
 }
-/* With php_profiler.observer=Off, module startup reserves only the closure-identity slot. The
- * unit's contracts are registered with it, so they also run without observers. */
-#undef profiler_register_closure_identity
-int profiler_register_closure_identity(void) {
-    int result = profiler_register_closure_identity_handle();
-    if (result != SUCCESS)
-        return result;
-    result = zend_register_functions(NULL, guard_functions, NULL, MODULE_PERSISTENT);
+/* With php_profiler.observer=Off, profiler_register() never runs. The sampling unit's
+ * registration, which module startup runs in both modes, registers the contracts through this
+ * instead, so they also run without observers. No production function is renamed: the
+ * ordinary and test mutation inventories stay identical. */
+int profiler_test_guard_register_without_observers(void) {
+    if (profiler_observer_setting())
+        return SUCCESS;
+    int result = zend_register_functions(NULL, guard_functions, NULL, MODULE_PERSISTENT);
     if (result != SUCCESS)
         profiler_test_guard_unregister();
     return result;
