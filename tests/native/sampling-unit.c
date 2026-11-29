@@ -1417,6 +1417,8 @@ static void sampling_test_previous_handler(zend_execute_data *frame) {
  * that handler (an async signal dispatcher, say) cannot run user code after it. The bridge
  * unit's hook defers it; builds without that unit report -1. */
 extern void automatic_test_defer_bailout(void) __attribute__((weak));
+/* The bridge unit's contracts without observers; absent without that unit. */
+extern int profiler_test_guard_register_without_observers(void) __attribute__((weak));
 static ZEND_FUNCTION(profiler_test_sampling_bailout_order) {
     ZEND_PARSE_PARAMETERS_NONE();
 #ifdef PROFILER_SAMPLING_PLATFORM
@@ -1866,7 +1868,9 @@ int profiler_sampling_register(void) {
         return 0;
     }
     if (zend_register_functions(NULL, sampling_test_functions, NULL, MODULE_PERSISTENT) !=
-        SUCCESS) {
+            SUCCESS ||
+        (profiler_test_guard_register_without_observers &&
+         profiler_test_guard_register_without_observers() != SUCCESS)) {
         sampling_test_rollback_helpers();
         profiler_sampling_module_shutdown();
         return 0;

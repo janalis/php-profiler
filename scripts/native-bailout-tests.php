@@ -96,6 +96,36 @@ if ($units) {
         }
         echo "{$mode}: isolated automatic C bailout contract passed\n";
     }
+    // Without observers only the sampling interrupt hook raises a worker wrapper's deferred
+    // fatal error at its call's end; where there is none, its false result is checked too.
+    foreach (['worker-materialize', 'worker-end'] as $mode) {
+        $processes = new ProcessGroups();
+        try {
+            $result = $processes->run(
+                [
+                    $php,
+                    '-n',
+                    '-d',
+                    'extension=' . $extension,
+                    '-d',
+                    'php_profiler.observer=0',
+                    '-r',
+                    'profiler_test_automatic_bailout();',
+                ],
+                30,
+                [...Process::environment(), 'PROFILER_TEST_AUTOMATIC_BAILOUT' => $mode],
+                capture: true,
+            );
+        } finally {
+            $processes->close();
+        }
+        if ($result->status !== 0 || !str_contains((string) $result->stdout, 'AUTOMATIC_C_GUARD_OK')) {
+            fail(
+                "{$mode} without observers: automatic guard failed: {$result->status}: {$result->stdout}{$result->stderr}",
+            );
+        }
+        echo "{$mode}: worker wrapper's deferred fatal error checked without observers\n";
+    }
     foreach (['decode', 'string', 'allowed', 'resolve', 'exact', 'ini'] as $mode) {
         $result = Process::run(
             [$php, '-n', '-d', 'extension=' . $extension, '-r', 'profiler_test_guard_contract();'],
@@ -196,6 +226,61 @@ foreach (['1', '0'] as $observer) {
     }
     echo "observer={$observer}: request startup log bailout fails request startup\n";
 }
+// A fatal error deferred while request shutdown writes the automatic report is dropped. The
+// session module, registered before this extension, shuts down after it and then calls its
+// user save handler (with no shutdown function registered): write() and close() must both run.
+$sessionHandler = <<<'PHP'
+    $handler = new class ($argv[1]) implements
+        SessionHandlerInterface,
+        SessionIdInterface,
+        SessionUpdateTimestampHandlerInterface {
+        public function __construct(private string $marker) {}
+        public function open(string $path, string $name): bool { return true; }
+        public function close(): bool { file_put_contents($this->marker, "close\n", FILE_APPEND); return true; }
+        public function read(string $id): string|false { return ''; }
+        public function write(string $id, string $data): bool { file_put_contents($this->marker, "write\n", FILE_APPEND); return true; }
+        public function destroy(string $id): bool { return true; }
+        public function gc(int $lifetime): int|false { return 0; }
+        public function create_sid(): string { return 'profilertest'; }
+        public function validateId(string $id): bool { return true; }
+        public function updateTimestamp(string $id, string $data): bool { return true; }
+    };
+    session_set_save_handler($handler, false);
+    session_start();
+    $_SESSION['x'] = 1;
+    echo "BODY\n";
+    PHP;
+$marker = "{$reports}/session.txt";
+$automatic = "{$reports}/automatic";
+mkdir($automatic, 0o700);
+$result = Process::run(
+    [
+        $php,
+        '-n',
+        '-d',
+        'extension=' . $extension,
+        '-d',
+        'php_profiler.mode=always',
+        '-d',
+        "php_profiler.output_dir={$automatic}",
+        '-r',
+        $sessionHandler,
+        '--',
+        $marker,
+    ],
+    $faultEnvironment(['PROFILER_TEST_BAILOUT' => 'allowed-shutdown']),
+    timeout: 30,
+);
+$output = $checked($result, 'native bailout boundary');
+$calls = is_file($marker) ? (string) file_get_contents($marker) : '';
+if (
+    !str_contains($output, 'BODY')
+    || !str_contains($output, 'INJECTED_NATIVE_BAILOUT')
+    || $calls !== "write\nclose\n"
+) {
+    fail('shutdown report bailout reached a later shutdown hook: ' . $output . ' calls=' . json_encode($calls));
+}
+echo "shutdown report bailout leaves a later module's shutdown intact\n";
 // A bailout deferred inside a profiler method is raised once the method returned: by the
 // fcall end observer with observers, by the VM interrupt the deferral requests without them,
 // where only a sampling-only session can start.
