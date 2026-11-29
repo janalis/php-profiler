@@ -308,8 +308,8 @@
     }
   },
   "dependency_sha256": {
-    "Cargo.lock": "0c67baa7c0beca7c031aa3b797fb709a28fef8b86bae60a0e9fec733645c0fb8",
-    "Cargo.toml": "b39c2bd07f9322a90599b25e79a23aca9a114d9ad59ab63e8fc8133423741bff",
+    "Cargo.lock": "cde6e87229a9f656859f9e846b488e4e6b214b84c5f554094d5e70907ab2cdd2",
+    "Cargo.toml": "5b0a38830fe958ad7a9b2d8c8c9c890e77a45196533364d2d84027424ff16ccf",
     "crates/php-profiler/Cargo.toml": "e7c9dfb152bcdf04c94b595fa4ac9f8f0b64ad874327c0b1dae550e26f825e95",
     "crates/php-profiler/build.rs": "00165c497fd772e9612c31e718d4f0823c09bdf609b1999301fce06b3068bee2",
     "crates/php-profiler/src/automatic.rs": "daa12c483db4995b5136207457d4d0043ef2a922231f49931b8c071ff8d1362a",
