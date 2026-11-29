@@ -4,6 +4,12 @@ All notable changes are documented here using Semantic Versioning. See the READM
 
 ## [Unreleased]
 
+## [0.1.0-alpha.22] - 2026-11-29
+
+### Commits
+
+- fix: type the worker wrapper's early returns and raise deferred fatals first (#106)
+
 ## [0.1.0-alpha.21] - 2026-11-24
 
 ### Commits
