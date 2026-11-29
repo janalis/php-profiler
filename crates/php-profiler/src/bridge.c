@@ -591,13 +591,14 @@ static ZEND_NAMED_FUNCTION(profiler_handle_request) {
     if (wrap) {
         zend_release_fcall_info_cache(&call.fcc);
         wrap = profiler_worker_request();
+        /* Reading _SERVER may have deferred a fatal error. It belongs to the worker script:
+         * returning raises it, through the fcall end observer or the VM interrupt the
+         * deferral requested, before the next request's boundaries could clear it. No
+         * bailout leaves this frame, so its raw gcov edge counts stay exact. The result
+         * keeps FrankenPHP's bool return type. */
+        if (profiler_flags.pending_bailout)
+            RETURN_FALSE;
     }
-    /* Reading _SERVER may have deferred a fatal error. It belongs to the worker script:
-     * returning raises it, through the fcall end observer or the VM interrupt the deferral
-     * requested, before the next request's boundaries could clear it. No bailout leaves
-     * this frame, so its raw gcov edge counts stay exact. */
-    if (profiler_flags.pending_bailout)
-        return;
     if (!wrap) {
         profiler_handle_request_original(execute_data, return_value);
         return;
@@ -607,7 +608,7 @@ static ZEND_NAMED_FUNCTION(profiler_handle_request) {
      * ended is raised the same way, before the next request's begin could clear it. */
     profiler_worker_request_end();
     if (profiler_flags.pending_bailout)
-        return;
+        RETURN_FALSE;
     ZVAL_INTERNED_STR(argument, profiler_worker_callback_name);
     profiler_worker_call *previous = profiler_worker_handler;
     profiler_worker_handler = &call;
@@ -689,7 +690,7 @@ void profiler_request_begin(void);
  * returned, and fails the request's startup. Left to the first fcall end observer, it would
  * never come with php_profiler.observer=Off, and with observers it would leave Zend's current
  * observed frame on a finished frame, which zend_observer_fcall_end_all() revisits at
- * shutdown. The flag stays set: nothing reads it before the next begin_request() clears it. */
+ * shutdown. The flag stays set; request shutdown and the next begin_request() clear it. */
 int profiler_request_startup(int type, int module_number) {
     (void)type;
     (void)module_number;

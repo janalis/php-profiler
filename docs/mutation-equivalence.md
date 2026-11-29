@@ -834,3 +834,12 @@ of its commands lists the environment on Unix; no compiler invocation changes. N
 source, compile command, fixture symbol, context or equivalent changed. Only the `Cargo.lock`
 and documentation dependency hashes renew. The NTS and ZTS C mutation runs must still classify
 the same equivalents and kill every other mutant.
+
+## 2026-11-29 Interrupt order restored, worker early returns typed
+
+`sample_interrupt()` raises a deferred bailout before chaining the previous interrupt handler
+again, with a reworded comment that moves the `sampling.c` coordinates below it (446→447, 482→483), each
+keeping its exact text, column, mutator and replacement. `profiler_handle_request()` checks
+the flag after worker detection only on the worker path, and both of its early exits now return
+`false` for FrankenPHP's `bool` return type; the unit stand-in declares that type. No compile
+command, fixture symbol, context or equivalent changed; source and dependency hashes renew.

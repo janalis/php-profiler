@@ -207,13 +207,13 @@ $sampling = Process::run([
     '-r',
     'echo (int) PhpProfiler\Profiler::isSamplingSupported();',
 ], timeout: 30);
-// Linux always samples here: a failed probe must not skip these checks silently.
-if (
-    $sampling['status'] !== 0
-    || !in_array($sampling['stdout'], ['0', '1'], true)
-    || PHP_OS_FAMILY === 'Linux' && $sampling['stdout'] !== '1'
-) {
+// A failed probe must not skip these checks silently; a platform that cannot sample (macOS,
+// musl or glibc before 2.32) says so.
+if ($sampling['status'] !== 0 || !in_array($sampling['stdout'], ['0', '1'], true)) {
     fail('sampling support probe failed: ' . json_encode($sampling));
+}
+if ($sampling['stdout'] === '0') {
+    echo "sampled report bailout checks skipped: this platform cannot sample\n";
 }
 foreach ($sampling['stdout'] === '1' ? ['1', '0'] : [] as $observer) {
     $result = Process::run(
