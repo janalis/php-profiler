@@ -4,6 +4,12 @@ All notable changes are documented here using Semantic Versioning. See the READM
 
 ## [Unreleased]
 
+## [0.1.0-alpha.23] - 2026-11-29
+
+### Commits
+
+- fix: restore alpha.21's release notes and tighten review follow-ups (#108)
+
 ### Fixed
 
 - A `frankenphp_handle_request()` call that is not a worker's still gets FrankenPHP's own refusal when a fatal error was deferred while the extension checked for a worker; alpha.22 returned `false` instead.
