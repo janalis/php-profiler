@@ -843,3 +843,13 @@ keeping its exact text, column, mutator and replacement. `profiler_handle_reques
 the flag after worker detection only on the worker path, and both of its early exits now return
 `false` for FrankenPHP's `bool` return type; the unit stand-in declares that type. No compile
 command, fixture symbol, context or equivalent changed; source and dependency hashes renew.
+
+## 2026-11-29 Review follow-ups for the worker wrapper and interrupt order
+
+`profiler_handle_request()` returns early after worker detection only when the call is a
+worker's (`wrap && pending_bailout`), so a non-worker call still reaches FrankenPHP's refusal.
+Comments in `bridge.c` and `sampling.c` are corrected; the `sampling.c` one gains a line, moving
+the coordinates below it (447→448, 483→484), each keeping its exact text, column, mutator and
+replacement. The sampling unit's new `profiler_test_sampling_bailout_order()` pins the
+interrupt order: a deferred bailout must pre-empt the previous interrupt handler. No compile
+command, fixture symbol, context or equivalent changed; source and dependency hashes renew.

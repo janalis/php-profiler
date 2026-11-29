@@ -412,7 +412,8 @@ static void sample_interrupt(zend_execute_data *execute_data) {
     if (atomic_load_explicit(&control->interested, memory_order_acquire) && control->request_active)
         sample_interrupt_active(execute_data, control);
     /* A deferred profiler fatal error ends the script before any other handler runs
-     * user code, such as an async signal handler; their work stays queued. */
+     * user code, such as an async signal handler; that handler does not run for this
+     * interrupt, as Zend already cleared EG(vm_interrupt). */
     profiler_raise_deferred_bailout();
     /* No Rust-owned object survives this point; previous handler may execute
      * PHP, throw, exit, fork, or longjmp via a fatal bailout. */

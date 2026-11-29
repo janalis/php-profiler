@@ -313,9 +313,9 @@
     "crates/php-profiler/Cargo.toml": "e7c9dfb152bcdf04c94b595fa4ac9f8f0b64ad874327c0b1dae550e26f825e95",
     "crates/php-profiler/build.rs": "00165c497fd772e9612c31e718d4f0823c09bdf609b1999301fce06b3068bee2",
     "crates/php-profiler/src/automatic.rs": "daa12c483db4995b5136207457d4d0043ef2a922231f49931b8c071ff8d1362a",
-    "crates/php-profiler/src/bridge.c": "ed9fe1d0757d2605b21948c0d99082a0917a98ac33d316035edc9782cf423fc5",
+    "crates/php-profiler/src/bridge.c": "62f7cce13767b45be9229dbdca1e1956bf18c3cf97c172d12ce1405843aff765",
     "crates/php-profiler/src/lib.rs": "5607ccfe02851ec351f363df549dabf7d2b1947601c8f4d68345c715f4e4d9c3",
-    "crates/php-profiler/src/sampling.c": "0c91fdea62b8aebac0dae183a23ab2a729f5abc356e46915db14bb7f676807bb",
+    "crates/php-profiler/src/sampling.c": "b9388acdd179d2de605ed139c34dcbcb8e4fdcf0425e7cb536adfbe74893341c",
     "crates/php-profiler/src/sampling.rs": "c3d48f165e9f6daefb8160f5c349763736cbf64fd3367cdcafce031e79716c35",
     "crates/php-profiler/src/storage.rs": "abee9675395673e9aef6f027d981e41ae7cc8d94fb8e160aecd8174713703cbe",
     "crates/profiler-core/Cargo.toml": "123fbc9f3b82de6535d28fc2c3cba4321c3718b996b7de6cf18741689240888e",
@@ -325,19 +325,19 @@
     "crates/profiler-core/src/sampling.rs": "6bf87bb08da581363024d029fd1ab5f015bb0d1621865b51f67cb99ef9f55127",
     "crates/profiler-core/src/serialization.rs": "ef0c7e32063bdff9b06da9eb509b3d5cbf0cbd18e6b54ff44a92a0731c8cff5a",
     "crates/profiler-core/src/storage.rs": "4565c684d24f45c1d9f449595bad8f5eab43fd1dae42ed4497c6ec80f30936f4",
-    "docs/mutation-equivalence.md": "70f416b0cfe516b387f674c7f29b66f8b6852d93790326ad999aab5a289dad84",
+    "docs/mutation-equivalence.md": "d9e75df5986368d952e75a18f93543c2542c951acbcbdb66fe06ab0323b14a83",
     "scripts/c-mutation-tests.sh": "fcce09b847b50ba000f7eeafed3cb3ec7953c21a407a638b7304def38d779b1e",
     "scripts/link-native-faults.sh": "8b1ab21bce21fee7712239cc24b81f9be8178ea88c09ab9e1e17a4dc0f93bfe5",
-    "scripts/native-bailout-tests.php": "6017d0451ae87367213302200c338533becb252a03786d95867fccc3ecfc2fb3",
+    "scripts/native-bailout-tests.php": "292c53e76d477159bce860a8af7417e85fe9fde9f373fe9ba01998bf126b996f",
     "scripts/native-fault-object.php": "8217e9761d98a518f7732bf0aa1fc0ab89d5918340a413031d61cf2837ec95af",
     "scripts/owned-run.php": "f24c8b688916214d8f00d70cf88996c0a98610c228475c9cfd64765e3187b24a",
     "tests/native/automatic-transports.c": "17520510504be44e219522234592e3f265bbc63da41c017735d1aa33bbf99f21",
     "tests/native/bailout-fault.c": "fc8969a68dc52b91db7547df311cacd6e71d03266f2a9d95869ef06c9889b967",
-    "tests/native/bridge-unit.c": "0fe01d7ebad7e6b4eb2215f9676fb5ce0e8a20dc7e14b3874924bbc2fc5651f1",
+    "tests/native/bridge-unit.c": "14c5b04b3c55c7ea4d11123bcc39a65a6588f8bb6efd7e9a500ddf7a1a378411",
     "tests/native/c-boundaries.php": "f6d339e7a6d240a368ba3f471ed9faa892b17c5d7ae6703f216084ef5ef70ef5",
     "tests/native/frames-native.c": "9bd4b5ee9163bc3bb3ce41e9e9487b02f9737bb35734975b5eff9c2c971e3aff",
     "tests/native/sampling-lifecycle-native.c": "83acaf91b44d5e549b6f17fcd8ab40289bee30acef0f5b36dfe662ec7312d40a",
-    "tests/native/sampling-unit.c": "69edd0085f9899de64a5e8563446d532be2a712be8233cf35d0e048b594d514b",
+    "tests/native/sampling-unit.c": "337fa097edb39e6402b22bca3f4f2191f97e62e1892f86d8e2c8231b5de7b2e1",
     "tests/support/adapter-contract.rs": "423a2de2ae754e58da8dce5f3c6766b58fc695da353e1e3fa45744ade664ee1a",
     "tests/support/automatic-contract.c": "628d64d22b3ea116081f28dd2270a3202016874e744fbc2f166a1896a60d314f",
     "tests/support/automatic-contract.rs": "fa6e9fa6c036e4763c27bff8601a6a02c94b5be823a20b5986d582faef458bba",
@@ -346,7 +346,7 @@
   "equivalents": [
     {
       "source": "crates/php-profiler/src/bridge.c",
-      "source_sha256": "ed9fe1d0757d2605b21948c0d99082a0917a98ac33d316035edc9782cf423fc5",
+      "source_sha256": "62f7cce13767b45be9229dbdca1e1956bf18c3cf97c172d12ce1405843aff765",
       "mutatorName": "cxx_assign_const",
       "location": {
         "start": {
@@ -367,7 +367,7 @@
     },
     {
       "source": "crates/php-profiler/src/bridge.c",
-      "source_sha256": "ed9fe1d0757d2605b21948c0d99082a0917a98ac33d316035edc9782cf423fc5",
+      "source_sha256": "62f7cce13767b45be9229dbdca1e1956bf18c3cf97c172d12ce1405843aff765",
       "mutatorName": "cxx_assign_const",
       "location": {
         "start": {
@@ -388,7 +388,7 @@
     },
     {
       "source": "crates/php-profiler/src/bridge.c",
-      "source_sha256": "ed9fe1d0757d2605b21948c0d99082a0917a98ac33d316035edc9782cf423fc5",
+      "source_sha256": "62f7cce13767b45be9229dbdca1e1956bf18c3cf97c172d12ce1405843aff765",
       "mutatorName": "cxx_assign_const",
       "location": {
         "start": {
@@ -409,7 +409,7 @@
     },
     {
       "source": "crates/php-profiler/src/bridge.c",
-      "source_sha256": "ed9fe1d0757d2605b21948c0d99082a0917a98ac33d316035edc9782cf423fc5",
+      "source_sha256": "62f7cce13767b45be9229dbdca1e1956bf18c3cf97c172d12ce1405843aff765",
       "mutatorName": "cxx_assign_const",
       "location": {
         "start": {
@@ -430,7 +430,7 @@
     },
     {
       "source": "crates/php-profiler/src/bridge.c",
-      "source_sha256": "ed9fe1d0757d2605b21948c0d99082a0917a98ac33d316035edc9782cf423fc5",
+      "source_sha256": "62f7cce13767b45be9229dbdca1e1956bf18c3cf97c172d12ce1405843aff765",
       "mutatorName": "cxx_assign_const",
       "location": {
         "start": {
@@ -451,7 +451,7 @@
     },
     {
       "source": "crates/php-profiler/src/bridge.c",
-      "source_sha256": "ed9fe1d0757d2605b21948c0d99082a0917a98ac33d316035edc9782cf423fc5",
+      "source_sha256": "62f7cce13767b45be9229dbdca1e1956bf18c3cf97c172d12ce1405843aff765",
       "mutatorName": "cxx_init_const",
       "location": {
         "start": {
@@ -472,7 +472,7 @@
     },
     {
       "source": "crates/php-profiler/src/bridge.c",
-      "source_sha256": "ed9fe1d0757d2605b21948c0d99082a0917a98ac33d316035edc9782cf423fc5",
+      "source_sha256": "62f7cce13767b45be9229dbdca1e1956bf18c3cf97c172d12ce1405843aff765",
       "mutatorName": "cxx_init_const",
       "location": {
         "start": {
@@ -493,7 +493,7 @@
     },
     {
       "source": "crates/php-profiler/src/bridge.c",
-      "source_sha256": "ed9fe1d0757d2605b21948c0d99082a0917a98ac33d316035edc9782cf423fc5",
+      "source_sha256": "62f7cce13767b45be9229dbdca1e1956bf18c3cf97c172d12ce1405843aff765",
       "mutatorName": "cxx_remove_void_call",
       "location": {
         "start": {
@@ -513,7 +513,7 @@
     },
     {
       "source": "crates/php-profiler/src/sampling.c",
-      "source_sha256": "0c91fdea62b8aebac0dae183a23ab2a729f5abc356e46915db14bb7f676807bb",
+      "source_sha256": "b9388acdd179d2de605ed139c34dcbcb8e4fdcf0425e7cb536adfbe74893341c",
       "mutatorName": "cxx_add_to_sub",
       "location": {
         "start": {
@@ -534,7 +534,7 @@
     },
     {
       "source": "crates/php-profiler/src/sampling.c",
-      "source_sha256": "0c91fdea62b8aebac0dae183a23ab2a729f5abc356e46915db14bb7f676807bb",
+      "source_sha256": "b9388acdd179d2de605ed139c34dcbcb8e4fdcf0425e7cb536adfbe74893341c",
       "mutatorName": "cxx_assign_const",
       "location": {
         "start": {
@@ -555,7 +555,7 @@
     },
     {
       "source": "crates/php-profiler/src/sampling.c",
-      "source_sha256": "0c91fdea62b8aebac0dae183a23ab2a729f5abc356e46915db14bb7f676807bb",
+      "source_sha256": "b9388acdd179d2de605ed139c34dcbcb8e4fdcf0425e7cb536adfbe74893341c",
       "mutatorName": "cxx_assign_const",
       "location": {
         "start": {
@@ -576,7 +576,7 @@
     },
     {
       "source": "crates/php-profiler/src/sampling.c",
-      "source_sha256": "0c91fdea62b8aebac0dae183a23ab2a729f5abc356e46915db14bb7f676807bb",
+      "source_sha256": "b9388acdd179d2de605ed139c34dcbcb8e4fdcf0425e7cb536adfbe74893341c",
       "mutatorName": "cxx_assign_const",
       "location": {
         "start": {
@@ -597,7 +597,7 @@
     },
     {
       "source": "crates/php-profiler/src/sampling.c",
-      "source_sha256": "0c91fdea62b8aebac0dae183a23ab2a729f5abc356e46915db14bb7f676807bb",
+      "source_sha256": "b9388acdd179d2de605ed139c34dcbcb8e4fdcf0425e7cb536adfbe74893341c",
       "mutatorName": "cxx_assign_const",
       "location": {
         "start": {
@@ -618,7 +618,7 @@
     },
     {
       "source": "crates/php-profiler/src/sampling.c",
-      "source_sha256": "0c91fdea62b8aebac0dae183a23ab2a729f5abc356e46915db14bb7f676807bb",
+      "source_sha256": "b9388acdd179d2de605ed139c34dcbcb8e4fdcf0425e7cb536adfbe74893341c",
       "mutatorName": "cxx_assign_const",
       "location": {
         "start": {
@@ -639,7 +639,7 @@
     },
     {
       "source": "crates/php-profiler/src/sampling.c",
-      "source_sha256": "0c91fdea62b8aebac0dae183a23ab2a729f5abc356e46915db14bb7f676807bb",
+      "source_sha256": "b9388acdd179d2de605ed139c34dcbcb8e4fdcf0425e7cb536adfbe74893341c",
       "mutatorName": "cxx_assign_const",
       "location": {
         "start": {
@@ -660,7 +660,7 @@
     },
     {
       "source": "crates/php-profiler/src/sampling.c",
-      "source_sha256": "0c91fdea62b8aebac0dae183a23ab2a729f5abc356e46915db14bb7f676807bb",
+      "source_sha256": "b9388acdd179d2de605ed139c34dcbcb8e4fdcf0425e7cb536adfbe74893341c",
       "mutatorName": "cxx_assign_const",
       "location": {
         "start": {
@@ -681,15 +681,15 @@
     },
     {
       "source": "crates/php-profiler/src/sampling.c",
-      "source_sha256": "0c91fdea62b8aebac0dae183a23ab2a729f5abc356e46915db14bb7f676807bb",
+      "source_sha256": "b9388acdd179d2de605ed139c34dcbcb8e4fdcf0425e7cb536adfbe74893341c",
       "mutatorName": "cxx_assign_const",
       "location": {
         "start": {
-          "line": 447,
+          "line": 448,
           "column": 16
         },
         "end": {
-          "line": 447,
+          "line": 448,
           "column": 17
         }
       },
@@ -702,15 +702,15 @@
     },
     {
       "source": "crates/php-profiler/src/sampling.c",
-      "source_sha256": "0c91fdea62b8aebac0dae183a23ab2a729f5abc356e46915db14bb7f676807bb",
+      "source_sha256": "b9388acdd179d2de605ed139c34dcbcb8e4fdcf0425e7cb536adfbe74893341c",
       "mutatorName": "cxx_assign_const",
       "location": {
         "start": {
-          "line": 483,
+          "line": 484,
           "column": 29
         },
         "end": {
-          "line": 483,
+          "line": 484,
           "column": 30
         }
       },
@@ -723,7 +723,7 @@
     },
     {
       "source": "crates/php-profiler/src/sampling.c",
-      "source_sha256": "0c91fdea62b8aebac0dae183a23ab2a729f5abc356e46915db14bb7f676807bb",
+      "source_sha256": "b9388acdd179d2de605ed139c34dcbcb8e4fdcf0425e7cb536adfbe74893341c",
       "mutatorName": "cxx_eq_to_ne",
       "location": {
         "start": {
@@ -744,7 +744,7 @@
     },
     {
       "source": "crates/php-profiler/src/sampling.c",
-      "source_sha256": "0c91fdea62b8aebac0dae183a23ab2a729f5abc356e46915db14bb7f676807bb",
+      "source_sha256": "b9388acdd179d2de605ed139c34dcbcb8e4fdcf0425e7cb536adfbe74893341c",
       "mutatorName": "cxx_init_const",
       "location": {
         "start": {
@@ -765,7 +765,7 @@
     },
     {
       "source": "crates/php-profiler/src/sampling.c",
-      "source_sha256": "0c91fdea62b8aebac0dae183a23ab2a729f5abc356e46915db14bb7f676807bb",
+      "source_sha256": "b9388acdd179d2de605ed139c34dcbcb8e4fdcf0425e7cb536adfbe74893341c",
       "mutatorName": "cxx_replace_scalar_call",
       "location": {
         "start": {
@@ -792,7 +792,7 @@
     },
     {
       "source": "crates/php-profiler/src/sampling.c",
-      "source_sha256": "0c91fdea62b8aebac0dae183a23ab2a729f5abc356e46915db14bb7f676807bb",
+      "source_sha256": "b9388acdd179d2de605ed139c34dcbcb8e4fdcf0425e7cb536adfbe74893341c",
       "mutatorName": "cxx_replace_scalar_call",
       "location": {
         "start": {
@@ -813,7 +813,7 @@
     },
     {
       "source": "crates/php-profiler/src/bridge.c",
-      "source_sha256": "ed9fe1d0757d2605b21948c0d99082a0917a98ac33d316035edc9782cf423fc5",
+      "source_sha256": "62f7cce13767b45be9229dbdca1e1956bf18c3cf97c172d12ce1405843aff765",
       "mutatorName": "cxx_assign_const",
       "location": {
         "start": {

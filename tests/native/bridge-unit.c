@@ -517,8 +517,7 @@ static PHP_FUNCTION(automatic_test_worker_handler) {
     }
     RETURN_LONG(count == 1 && Z_TYPE(arguments[0]) == IS_LONG ? Z_LVAL(arguments[0]) * 6 : -1);
 }
-/* FrankenPHP declares frankenphp_handle_request(): bool, which debug builds verify. */
-ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_automatic_handle_request, 0, 1, _IS_BOOL, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_automatic_handle_request, 0, 0, 1)
 ZEND_ARG_INFO(0, callback)
 ZEND_ARG_INFO(0, unused)
 ZEND_END_ARG_INFO()

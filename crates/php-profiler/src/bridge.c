@@ -595,8 +595,9 @@ static ZEND_NAMED_FUNCTION(profiler_handle_request) {
          * returning raises it, through the fcall end observer or the VM interrupt the
          * deferral requested, before the next request's boundaries could clear it. No
          * bailout leaves this frame, so its raw gcov edge counts stay exact. The result
-         * keeps FrankenPHP's bool return type. */
-        if (profiler_flags.pending_bailout)
+         * keeps FrankenPHP's bool return type. A request that is not a worker's still gets
+         * FrankenPHP's own refusal, and the bailout is raised as that call returns. */
+        if (wrap && profiler_flags.pending_bailout)
             RETURN_FALSE;
     }
     if (!wrap) {
@@ -690,7 +691,7 @@ void profiler_request_begin(void);
  * returned, and fails the request's startup. Left to the first fcall end observer, it would
  * never come with php_profiler.observer=Off, and with observers it would leave Zend's current
  * observed frame on a finished frame, which zend_observer_fcall_end_all() revisits at
- * shutdown. The flag stays set; request shutdown and the next begin_request() clear it. */
+ * shutdown. Raising it clears the flag; request shutdown and the next begin_request() also do. */
 int profiler_request_startup(int type, int module_number) {
     (void)type;
     (void)module_number;
