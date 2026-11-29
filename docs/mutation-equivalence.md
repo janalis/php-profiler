@@ -853,3 +853,15 @@ the coordinates below it (447→448, 483→484), each keeping its exact text, co
 replacement. The sampling unit's new `profiler_test_sampling_bailout_order()` pins the
 interrupt order: a deferred bailout must pre-empt the previous interrupt handler. No compile
 command, fixture symbol, context or equivalent changed; source and dependency hashes renew.
+
+## 2026-11-29 Tests for the shutdown drop and the worker wrapper's result
+
+No first-party C source changed. `tests/native/bailout-fault.c` gains an `allowed-shutdown`
+fault that fails only request shutdown's basedir checks, and `scripts/native-bailout-tests.php`
+uses it with a user session handler registered without a shutdown function: the session
+module, registered before this extension, shuts down after it and must still call `write()` and
+`close()`. The unit build registers its contracts with the closure-identity slot too, through
+a renamed `profiler_register_closure_identity()`, so `worker-materialize` and `worker-end` also
+run with `php_profiler.observer=0` and check the wrapper's `false` result while the fatal error
+is pending; `automatic_worker_serve_with()` releases its strings when a bailout passes. No
+compile command, context or equivalent changed; dependency hashes renew.

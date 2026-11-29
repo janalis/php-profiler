@@ -72,6 +72,9 @@ static zend_result decode(zval *out, const char *text, size_t len, zend_long fla
 }
 static int allowed(const char *path, bool warn) {
     inject("allowed");
+    /* Only request shutdown's checks, such as the automatic report's. */
+    if (EG(flags) & EG_FLAGS_IN_SHUTDOWN)
+        inject("allowed-shutdown");
     return php_check_open_basedir_ex(path, warn);
 }
 static char *resolve(const char *path, char *out) {
@@ -135,6 +138,9 @@ zend_result __wrap_php_json_decode_ex(zval *out, const char *text, size_t len, z
 }
 int __wrap_php_check_open_basedir_ex(const char *path, bool warn) {
     inject("allowed");
+    /* Only request shutdown's checks, such as the automatic report's. */
+    if (EG(flags) & EG_FLAGS_IN_SHUTDOWN)
+        inject("allowed-shutdown");
     return __real_php_check_open_basedir_ex(path, warn);
 }
 char *__wrap_expand_filepath(const char *path, char *out) {

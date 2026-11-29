@@ -46,6 +46,7 @@ static int profiler_test_handle_count(void) {
 }
 #define zend_op_array_extension_handles profiler_test_handle_count()
 #define profiler_register profiler_register_observer
+#define profiler_register_closure_identity profiler_register_closure_identity_handle
 #ifndef __linux__
 #define profiler_fiber_cleanup profiler_test_counted_cleanup
 #define profiler_fiber_destroy profiler_test_counted_destroy
@@ -552,7 +553,15 @@ static zval automatic_worker_serve_with(const char *callback, uint32_t count) {
     ZVAL_LONG(&arguments[2], 2);
     ZVAL_UNDEF(&result);
     automatic_worker_log[0] = 0;
-    call_user_function(NULL, NULL, &name, &result, count, arguments);
+    /* A bailout still releases this call's strings before it reaches the caller. */
+    zend_try { call_user_function(NULL, NULL, &name, &result, count, arguments); }
+    zend_catch {
+        automatic_worker_released = false;
+        zval_ptr_dtor(&name);
+        zval_ptr_dtor(&arguments[0]);
+        zend_bailout();
+    }
+    zend_end_try();
     automatic_worker_released = Z_REFCOUNT(arguments[0]) == 1;
     zval_ptr_dtor(&name);
     zval_ptr_dtor(&arguments[0]);
@@ -982,6 +991,16 @@ static PHP_FUNCTION(profiler_test_automatic_transports) {
     sapi_module.getenv = original_getenv;
     RETURN_TRUE;
 }
+/* With observers, the fcall end observer raises a fatal error the worker wrapper left pending
+ * as its call returns. Without them nothing does there, so the wrapper's FrankenPHP-typed
+ * false result and the still pending fatal error are visible; the flag is then cleared. */
+static bool automatic_worker_deferred_result(bool bailed, zval *result) {
+    if (profiler_observer_setting())
+        return bailed;
+    bool correct = !bailed && Z_TYPE_P(result) == IS_FALSE && profiler_flags.pending_bailout;
+    profiler_flags.pending_bailout = false;
+    return correct;
+}
 /* Fault 6 of the worker request end transport: a deferral as a failed report write makes. */
 void automatic_test_defer_bailout(void) { profiler_defer_bailout(); }
 /* A dependency bailout abandons EG(current_execute_data). Check only native
@@ -1085,11 +1104,14 @@ static PHP_FUNCTION(profiler_test_automatic_bailout) {
         automatic_worker_mode = 0;
         automatic_fault = 4;
         volatile bool bailed = false;
-        zend_try { automatic_worker_serve("automatic_test_worker_handler"); }
+        zval result;
+        ZVAL_UNDEF(&result);
+        zend_try { result = automatic_worker_serve("automatic_test_worker_handler"); }
         zend_catch { bailed = true; }
         zend_end_try();
         automatic_fault = 0;
-        correct &= bailed && !strcmp(automatic_worker_log, "") && profiler_worker_handler == NULL;
+        correct &= !strcmp(automatic_worker_log, "") && profiler_worker_handler == NULL;
+        correct &= automatic_worker_deferred_result(bailed, &result);
     } else if (mode && strcmp(mode, "worker-end") == 0) {
         /* A fatal error deferred while the worker script's start ends ends the script there,
          * before the next request's begin could clear it: the callback never runs. */
@@ -1101,11 +1123,14 @@ static PHP_FUNCTION(profiler_test_automatic_bailout) {
         automatic_worker_mode = 0;
         automatic_fault = 6;
         volatile bool bailed = false;
-        zend_try { automatic_worker_serve("automatic_test_worker_handler"); }
+        zval result;
+        ZVAL_UNDEF(&result);
+        zend_try { result = automatic_worker_serve("automatic_test_worker_handler"); }
         zend_catch { bailed = true; }
         zend_end_try();
         automatic_fault = 0;
-        correct &= bailed && !strcmp(automatic_worker_log, "e") && profiler_worker_handler == NULL;
+        correct &= !strcmp(automatic_worker_log, "e") && profiler_worker_handler == NULL;
+        correct &= automatic_worker_deferred_result(bailed, &result);
     } else if (mode && strcmp(mode, "header") == 0) {
         automatic_fault = 2;
         int status = profiler_auto_header("X-Php-Profiler-Id: contract");
@@ -1168,6 +1193,18 @@ int profiler_register(void) {
         return FAILURE;
     }
 #endif
+    result = zend_register_functions(NULL, guard_functions, NULL, MODULE_PERSISTENT);
+    if (result != SUCCESS)
+        profiler_test_guard_unregister();
+    return result;
+}
+/* With php_profiler.observer=Off, module startup reserves only the closure-identity slot. The
+ * unit's contracts are registered with it, so they also run without observers. */
+#undef profiler_register_closure_identity
+int profiler_register_closure_identity(void) {
+    int result = profiler_register_closure_identity_handle();
+    if (result != SUCCESS)
+        return result;
     result = zend_register_functions(NULL, guard_functions, NULL, MODULE_PERSISTENT);
     if (result != SUCCESS)
         profiler_test_guard_unregister();
