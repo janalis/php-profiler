@@ -1413,6 +1413,29 @@ static void sampling_test_previous_handler(zend_execute_data *frame) {
         sampling_test_late_calls++;
 }
 #endif
+/* A deferred profiler fatal error is raised before the previous interrupt handler runs, so
+ * that handler (an async signal dispatcher, say) cannot run user code after it. The bridge
+ * unit's hook defers it; builds without that unit report -1. */
+extern void automatic_test_defer_bailout(void) __attribute__((weak));
+static ZEND_FUNCTION(profiler_test_sampling_bailout_order) {
+    ZEND_PARSE_PARAMETERS_NONE();
+#ifdef PROFILER_SAMPLING_PLATFORM
+    if (!automatic_test_defer_bailout)
+        RETURN_LONG(-1);
+    void (*original_previous)(zend_execute_data *) = previous_interrupt;
+    previous_interrupt = sampling_test_previous_handler;
+    sampling_test_late_calls = 0;
+    automatic_test_defer_bailout();
+    volatile bool bailed = false;
+    zend_try { sample_interrupt(EG(current_execute_data)); }
+    zend_catch { bailed = true; }
+    zend_end_try();
+    previous_interrupt = original_previous;
+    RETURN_LONG(bailed && sampling_test_late_calls == 0);
+#else
+    RETURN_LONG(-1);
+#endif
+}
 static ZEND_FUNCTION(profiler_test_sampling_lifecycle) {
     ZEND_PARSE_PARAMETERS_NONE();
 #ifdef PROFILER_SAMPLING_PLATFORM
@@ -1778,6 +1801,7 @@ ZEND_ARG_TYPE_INFO(0,mode,IS_STRING,0) ZEND_END_ARG_INFO()
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(sampling_test_generator_info,0,1,IS_ARRAY,0)
 ZEND_ARG_OBJ_INFO(0,generator,Generator,0) ZEND_END_ARG_INFO()
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(sampling_test_bool,0,0,_IS_BOOL,0) ZEND_END_ARG_INFO()
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(sampling_test_long,0,0,IS_LONG,0) ZEND_END_ARG_INFO()
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(sampling_engine_probe_info,0,1,_IS_BOOL,0)
 ZEND_ARG_TYPE_INFO(0,mode,IS_STRING,0) ZEND_END_ARG_INFO()
 static const zend_function_entry sampling_test_functions[]={
@@ -1804,6 +1828,7 @@ static const zend_function_entry sampling_test_functions[]={
     ZEND_FE(profiler_test_sampling_empty_drain,sampling_test_bool)
     ZEND_FE(profiler_test_sampling_register_again,sampling_test_bool)
     ZEND_FE(profiler_test_sampling_lifecycle,sampling_test_bool)
+    ZEND_FE(profiler_test_sampling_bailout_order,sampling_test_long)
     ZEND_FE(profiler_test_sampling_generator_marker,sampling_test_generator_info)
     ZEND_FE(profiler_test_sampling_blank_generator,sampling_test_bool)
     ZEND_FE_END

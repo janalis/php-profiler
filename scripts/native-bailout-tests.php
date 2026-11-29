@@ -207,9 +207,14 @@ $sampling = Process::run([
     '-r',
     'echo (int) PhpProfiler\Profiler::isSamplingSupported();',
 ], timeout: 30);
-// A failed probe must not skip these checks silently; a platform that cannot sample (macOS,
-// musl or glibc before 2.32) says so.
-if ($sampling['status'] !== 0 || !in_array($sampling['stdout'], ['0', '1'], true)) {
+// A failed probe must not skip these checks silently: CI, which requires sampling, fails, and a
+// platform that cannot sample (macOS, musl or glibc before 2.32) says it skipped them.
+$required = getenv('CI_PROFILER_REQUIRE_SAMPLING') === '1';
+if (
+    $sampling['status'] !== 0
+    || !in_array($sampling['stdout'], ['0', '1'], true)
+    || $required && $sampling['stdout'] !== '1'
+) {
     fail('sampling support probe failed: ' . json_encode($sampling));
 }
 if ($sampling['stdout'] === '0') {

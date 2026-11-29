@@ -28,6 +28,17 @@ $initial = in_array($mode, ['mutex', 'condattr', 'setclock', 'condition'], true)
 $startErrors = ['attr' => 1, 'page' => 1, 'stack' => 1, 'guard' => 1, 'mask' => 8, 'create' => 6];
 if ($mode === 'lifecycle') {
     check(profiler_test_sampling_lifecycle(), 'real shutdown/stale-hook/reinitialization contract failed');
+    // -1: this build has no bridge unit to defer a fatal error; a bridge-unit build must pass.
+    $order = profiler_test_sampling_bailout_order();
+    check(
+        $order === 1 || $order === -1 && getenv('PROFILER_C_UNIT_BOUNDARIES') !== '1',
+        'deferred fatal error did not pre-empt the previous interrupt handler',
+    );
+    echo
+        $order === 1
+            ? "deferred fatal pre-empts the previous interrupt handler\n"
+            : "interrupt order check skipped: no bridge unit\n"
+    ;
 } elseif ($mode === 'lock-contention') {
     check(profiler_test_sampling_lock_contention(), 'real registry lock contention was not exercised');
 } elseif ($mode === 'register-again') {
