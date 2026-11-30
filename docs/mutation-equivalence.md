@@ -869,3 +869,15 @@ changed the test inventory: `profiler_register()`'s call to it lost its
 the call returns, they check the wrapper's `false` result with that error still pending.
 `automatic_worker_serve_with()` releases its strings when a bailout passes. No
 compile command, context or equivalent changed; dependency hashes renew.
+
+## 2026-11-30 Review follow-ups for the worker result tests
+
+A comment in `profiler_handle_request()` is reworded on the same two lines; no coordinate
+moves. The bridge unit's `worker-materialize` and `worker-end` runs with
+`php_profiler.observer=0` now serve with no `zend_interrupt_function`, so the wrapper's `false`
+result with the fatal error still pending is checked on every platform: Linux, whose sampling
+interrupt hook raised it first, no longer skips that check. `scripts/native-bailout-tests.php`
+passes their output to the sanitizer diagnostics check. The sampling unit's
+`profiler_test_sampling_bailout_order()` restores `CG(unclean_shutdown)`, GC protection and
+`EG(vm_interrupt)` after its caught bailout. No compile command, fixture symbol, context or
+equivalent changed; source and dependency hashes renew.

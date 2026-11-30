@@ -96,8 +96,9 @@ if ($units) {
         }
         echo "{$mode}: isolated automatic C bailout contract passed\n";
     }
-    // Without observers only the sampling interrupt hook raises a worker wrapper's deferred
-    // fatal error at its call's end; where there is none, its false result is checked too.
+    // Without observers only the sampling interrupt hook would raise a worker wrapper's deferred
+    // fatal error at its call's end. The test serves with no interrupt hook, so the wrapper's
+    // false result and the still pending fatal error are checked on every platform.
     foreach (['worker-materialize', 'worker-end'] as $mode) {
         $processes = new ProcessGroups();
         try {
@@ -119,6 +120,10 @@ if ($units) {
         } finally {
             $processes->close();
         }
+        $checked([
+            'stdout' => (string) $result->stdout,
+            'stderr' => (string) $result->stderr,
+        ], 'automatic native bailout without observers');
         if ($result->status !== 0 || !str_contains((string) $result->stdout, 'AUTOMATIC_C_GUARD_OK')) {
             fail(
                 "{$mode} without observers: automatic guard failed: {$result->status}: {$result->stdout}{$result->stderr}",

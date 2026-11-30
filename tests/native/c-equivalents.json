@@ -313,7 +313,7 @@
     "crates/php-profiler/Cargo.toml": "e7c9dfb152bcdf04c94b595fa4ac9f8f0b64ad874327c0b1dae550e26f825e95",
     "crates/php-profiler/build.rs": "00165c497fd772e9612c31e718d4f0823c09bdf609b1999301fce06b3068bee2",
     "crates/php-profiler/src/automatic.rs": "daa12c483db4995b5136207457d4d0043ef2a922231f49931b8c071ff8d1362a",
-    "crates/php-profiler/src/bridge.c": "62f7cce13767b45be9229dbdca1e1956bf18c3cf97c172d12ce1405843aff765",
+    "crates/php-profiler/src/bridge.c": "d27d1262f8c6f1a2067fca5bc22c117e14cd2e190f2e0d060e0029433c7c5f35",
     "crates/php-profiler/src/lib.rs": "5607ccfe02851ec351f363df549dabf7d2b1947601c8f4d68345c715f4e4d9c3",
     "crates/php-profiler/src/sampling.c": "b9388acdd179d2de605ed139c34dcbcb8e4fdcf0425e7cb536adfbe74893341c",
     "crates/php-profiler/src/sampling.rs": "c3d48f165e9f6daefb8160f5c349763736cbf64fd3367cdcafce031e79716c35",
@@ -325,19 +325,19 @@
     "crates/profiler-core/src/sampling.rs": "6bf87bb08da581363024d029fd1ab5f015bb0d1621865b51f67cb99ef9f55127",
     "crates/profiler-core/src/serialization.rs": "ef0c7e32063bdff9b06da9eb509b3d5cbf0cbd18e6b54ff44a92a0731c8cff5a",
     "crates/profiler-core/src/storage.rs": "4565c684d24f45c1d9f449595bad8f5eab43fd1dae42ed4497c6ec80f30936f4",
-    "docs/mutation-equivalence.md": "c30119caf44fcf75a57f80f3d62d6b8c52eb2f540d99f8ba4715a052519c95fe",
+    "docs/mutation-equivalence.md": "6bb397a2de8426006da8e422162c0d155ae7b5981fc78a975cfc310cc47c4863",
     "scripts/c-mutation-tests.sh": "fcce09b847b50ba000f7eeafed3cb3ec7953c21a407a638b7304def38d779b1e",
     "scripts/link-native-faults.sh": "8b1ab21bce21fee7712239cc24b81f9be8178ea88c09ab9e1e17a4dc0f93bfe5",
-    "scripts/native-bailout-tests.php": "b34d39bffe841c885a62ca29335fae96d8b2c16fe06e9a6b01f3a96f26681a53",
+    "scripts/native-bailout-tests.php": "9ba64f47110d3dba88daee2ab9219eeffabb15e60abbd84d2033ff97ae797305",
     "scripts/native-fault-object.php": "8217e9761d98a518f7732bf0aa1fc0ab89d5918340a413031d61cf2837ec95af",
     "scripts/owned-run.php": "f24c8b688916214d8f00d70cf88996c0a98610c228475c9cfd64765e3187b24a",
     "tests/native/automatic-transports.c": "17520510504be44e219522234592e3f265bbc63da41c017735d1aa33bbf99f21",
     "tests/native/bailout-fault.c": "045a837fb0ca0d18e92ceba56476f67b673ce57e122350f2a3893d872983e4d2",
-    "tests/native/bridge-unit.c": "2330b92206d7d58a68db326719eb5a8da56e8a53051e3a3f543822270b20929e",
+    "tests/native/bridge-unit.c": "ca2df050a5591f5888b8fd727cd981d4bac776c44ce22c29783bcd11176028b5",
     "tests/native/c-boundaries.php": "f6d339e7a6d240a368ba3f471ed9faa892b17c5d7ae6703f216084ef5ef70ef5",
     "tests/native/frames-native.c": "9bd4b5ee9163bc3bb3ce41e9e9487b02f9737bb35734975b5eff9c2c971e3aff",
     "tests/native/sampling-lifecycle-native.c": "83acaf91b44d5e549b6f17fcd8ab40289bee30acef0f5b36dfe662ec7312d40a",
-    "tests/native/sampling-unit.c": "79b698377743d13f0b0d68a86e4c9fa50307381e237b77247b8b7e82f6e4c590",
+    "tests/native/sampling-unit.c": "81b03a1c97d3656014bd70ac7c9beac4cf715b1dcc52cf63aa44a57796e58347",
     "tests/support/adapter-contract.rs": "423a2de2ae754e58da8dce5f3c6766b58fc695da353e1e3fa45744ade664ee1a",
     "tests/support/automatic-contract.c": "628d64d22b3ea116081f28dd2270a3202016874e744fbc2f166a1896a60d314f",
     "tests/support/automatic-contract.rs": "fa6e9fa6c036e4763c27bff8601a6a02c94b5be823a20b5986d582faef458bba",
@@ -346,7 +346,7 @@
   "equivalents": [
     {
       "source": "crates/php-profiler/src/bridge.c",
-      "source_sha256": "62f7cce13767b45be9229dbdca1e1956bf18c3cf97c172d12ce1405843aff765",
+      "source_sha256": "d27d1262f8c6f1a2067fca5bc22c117e14cd2e190f2e0d060e0029433c7c5f35",
       "mutatorName": "cxx_assign_const",
       "location": {
         "start": {
@@ -367,7 +367,7 @@
     },
     {
       "source": "crates/php-profiler/src/bridge.c",
-      "source_sha256": "62f7cce13767b45be9229dbdca1e1956bf18c3cf97c172d12ce1405843aff765",
+      "source_sha256": "d27d1262f8c6f1a2067fca5bc22c117e14cd2e190f2e0d060e0029433c7c5f35",
       "mutatorName": "cxx_assign_const",
       "location": {
         "start": {
@@ -388,7 +388,7 @@
     },
     {
       "source": "crates/php-profiler/src/bridge.c",
-      "source_sha256": "62f7cce13767b45be9229dbdca1e1956bf18c3cf97c172d12ce1405843aff765",
+      "source_sha256": "d27d1262f8c6f1a2067fca5bc22c117e14cd2e190f2e0d060e0029433c7c5f35",
       "mutatorName": "cxx_assign_const",
       "location": {
         "start": {
@@ -409,7 +409,7 @@
     },
     {
       "source": "crates/php-profiler/src/bridge.c",
-      "source_sha256": "62f7cce13767b45be9229dbdca1e1956bf18c3cf97c172d12ce1405843aff765",
+      "source_sha256": "d27d1262f8c6f1a2067fca5bc22c117e14cd2e190f2e0d060e0029433c7c5f35",
       "mutatorName": "cxx_assign_const",
       "location": {
         "start": {
@@ -430,7 +430,7 @@
     },
     {
       "source": "crates/php-profiler/src/bridge.c",
-      "source_sha256": "62f7cce13767b45be9229dbdca1e1956bf18c3cf97c172d12ce1405843aff765",
+      "source_sha256": "d27d1262f8c6f1a2067fca5bc22c117e14cd2e190f2e0d060e0029433c7c5f35",
       "mutatorName": "cxx_assign_const",
       "location": {
         "start": {
@@ -451,7 +451,7 @@
     },
     {
       "source": "crates/php-profiler/src/bridge.c",
-      "source_sha256": "62f7cce13767b45be9229dbdca1e1956bf18c3cf97c172d12ce1405843aff765",
+      "source_sha256": "d27d1262f8c6f1a2067fca5bc22c117e14cd2e190f2e0d060e0029433c7c5f35",
       "mutatorName": "cxx_init_const",
       "location": {
         "start": {
@@ -472,7 +472,7 @@
     },
     {
       "source": "crates/php-profiler/src/bridge.c",
-      "source_sha256": "62f7cce13767b45be9229dbdca1e1956bf18c3cf97c172d12ce1405843aff765",
+      "source_sha256": "d27d1262f8c6f1a2067fca5bc22c117e14cd2e190f2e0d060e0029433c7c5f35",
       "mutatorName": "cxx_init_const",
       "location": {
         "start": {
@@ -493,7 +493,7 @@
     },
     {
       "source": "crates/php-profiler/src/bridge.c",
-      "source_sha256": "62f7cce13767b45be9229dbdca1e1956bf18c3cf97c172d12ce1405843aff765",
+      "source_sha256": "d27d1262f8c6f1a2067fca5bc22c117e14cd2e190f2e0d060e0029433c7c5f35",
       "mutatorName": "cxx_remove_void_call",
       "location": {
         "start": {
@@ -813,7 +813,7 @@
     },
     {
       "source": "crates/php-profiler/src/bridge.c",
-      "source_sha256": "62f7cce13767b45be9229dbdca1e1956bf18c3cf97c172d12ce1405843aff765",
+      "source_sha256": "d27d1262f8c6f1a2067fca5bc22c117e14cd2e190f2e0d060e0029433c7c5f35",
       "mutatorName": "cxx_assign_const",
       "location": {
         "start": {
