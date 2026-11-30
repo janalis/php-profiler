@@ -289,6 +289,8 @@ jobs:
   c-mutation:
     needs: source-pin
     runs-on: ubuntu-24.04
+    # Builds take 7-35 minutes and mutation 15-30; a stall must not hold the job for six hours.
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
@@ -299,8 +301,11 @@ jobs:
             php_image: php:8.3.36-zts-bookworm@sha256:47d3c81c4f256ce9070e129648fb210d5ba2c968aa89d264024b70acdab569a1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The snapshot mirror once stalled apt with no output until the six-hour limit: kill a
+      # build after 50 minutes and retry it; completed layers are reused.
       - name: Build the audited AMD64 compiler, libc, PHP SDK and mutator cohort
         run: >-
+          scripts/retry-timeout.sh 3 3000
           docker build --platform=linux/amd64 -f tests/docker/CMutation.Dockerfile
           --build-arg 'PHP_IMAGE=${{ matrix.php_image }}'
           -t profiler-c-mutation:${{ matrix.zts }} .
