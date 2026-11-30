@@ -992,7 +992,8 @@ static PHP_FUNCTION(profiler_test_automatic_transports) {
 }
 /* With observers, the fcall end observer raises a fatal error the worker wrapper left pending
  * as its call returns. Without them, the sampling interrupt hook does, where the platform has
- * one: PROFILER_TEST_WORKER_INTERRUPT=keep checks that. Otherwise the Off runs serve with no
+ * one: PROFILER_TEST_WORKER_INTERRUPT=keep checks that the hook, entered with the fatal error
+ * pending, raised it. Otherwise the Off runs serve with no
  * interrupt hook, so every platform sees the wrapper's FrankenPHP-typed false result and the
  * still pending fatal error. The flag is then cleared. */
 int profiler_sampling_supported(void);
@@ -1001,18 +1002,32 @@ static bool automatic_worker_keeps_interrupt(void) {
     return value && strcmp(value, "keep") == 0;
 }
 static void (*automatic_worker_saved_interrupt)(zend_execute_data *);
+/* A kept hook is wrapped so the result can tell its bailout from one the wrapper raised itself:
+ * only a hook entered with the fatal error still pending counts. */
+static bool automatic_worker_hook_raised;
+static void automatic_worker_watched_interrupt(zend_execute_data *execute_data) {
+    if (profiler_flags.pending_bailout)
+        automatic_worker_hook_raised = true;
+    automatic_worker_saved_interrupt(execute_data);
+}
 static void automatic_worker_hold_interrupt(void) {
     automatic_worker_saved_interrupt = zend_interrupt_function;
-    if (!profiler_observer_setting() && !automatic_worker_keeps_interrupt())
+    automatic_worker_hook_raised = false;
+    if (profiler_observer_setting())
+        return;
+    if (!automatic_worker_keeps_interrupt())
         zend_interrupt_function = NULL;
+    else if (profiler_sampling_supported() && automatic_worker_saved_interrupt)
+        zend_interrupt_function = automatic_worker_watched_interrupt;
 }
 static void automatic_worker_release_interrupt(void) {
     zend_interrupt_function = automatic_worker_saved_interrupt;
 }
 static bool automatic_worker_deferred_result(bool bailed, zval *result) {
-    if (profiler_observer_setting() ||
-        (automatic_worker_keeps_interrupt() && profiler_sampling_supported()))
+    if (profiler_observer_setting())
         return bailed;
+    if (automatic_worker_keeps_interrupt() && profiler_sampling_supported())
+        return bailed && automatic_worker_hook_raised && !profiler_flags.pending_bailout;
     bool correct = !bailed && Z_TYPE_P(result) == IS_FALSE && profiler_flags.pending_bailout;
     profiler_flags.pending_bailout = false;
     return correct;

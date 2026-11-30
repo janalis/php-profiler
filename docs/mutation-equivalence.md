@@ -892,3 +892,12 @@ require it to raise that fatal error as the call returns. The sampling unit's
 `profiler_test_sampling_bailout_order()` no longer restores `EG(vm_interrupt)`, which could
 drop an interrupt requested meanwhile. No compile command, context or equivalent changed;
 dependency hashes renew.
+
+## 2026-11-30 The kept hook must raise the Off worker fatal error itself
+
+No first-party C source changed. Where sampling is supported, the bridge unit's Off
+`worker-materialize` and `worker-end` runs with `PROFILER_TEST_WORKER_INTERRUPT=keep` wrap the
+kept interrupt hook. They now pass only when that hook was entered with the fatal error still
+pending, the call bailed out, and no fatal error is left pending. A bailout the wrapper raised
+itself no longer satisfies them. No compile command, context or equivalent changed; dependency
+hashes renew.
