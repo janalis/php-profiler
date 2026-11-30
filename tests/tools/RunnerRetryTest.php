@@ -52,8 +52,13 @@ function unassignedJobs(): array
  * Runs RunnerRetry::retry() against attempts that follow one another on each rerun; each entry
  * is [run changes, jobs]. Returns the outcome, the reruns, the release dispatches and sleeps.
  */
-function retryScenario(array $attempts, array $run = [], int $polls = 330, bool $finishes = true): array
-{
+function retryScenario(
+    array $attempts,
+    array $run = [],
+    int $polls = 330,
+    bool $finishes = true,
+    bool $accepted = true,
+): array {
     $state = ['attempt' => 0, 'reruns' => 0, 'releases' => 0, 'sleeps' => 0];
     $current = static function () use (&$state, $attempts, $run, $finishes): array {
         [$changes] = $attempts[$state['attempt']];
@@ -77,9 +82,13 @@ function retryScenario(array $attempts, array $run = [], int $polls = 330, bool 
         RETRY_REPOSITORY,
         $get,
         static fn(string $branch): ?string => $branch === 'gone' ? null : RETRY_SHA,
-        static function () use (&$state): void {
+        static function () use (&$state, $accepted): bool {
             $state['reruns']++;
+            if (!$accepted) {
+                return false;
+            }
             $state['attempt']++;
+            return true;
         },
         static function () use (&$state): void {
             $state['releases']++;
@@ -215,6 +224,13 @@ return [
         same([1, 0, 2], [$reruns, $releases, $sleeps]);
         same('quality run 7: attempt 2 did not complete in time', $outcome);
     },
+    'a run already rerun elsewhere is left to that rerun' => static function (): void {
+        // GitHub refuses the request when someone reran the run after it was inspected.
+        $failed = [['conclusion' => 'failure'], unassignedJobs()];
+        [$outcome, $reruns, $releases, $sleeps] = retryScenario([$failed], ['event' => 'push'], accepted: false);
+        same([1, 0, 0], [$reruns, $releases, $sleeps]);
+        same('quality run 7 attempt 1: already rerun elsewhere', $outcome);
+    },
     'unexpected API answers stop without a rerun' => static function (): void {
         $calls = 0;
         $never = static function () use (&$calls): void {
@@ -258,8 +274,9 @@ return [
             RETRY_REPOSITORY,
             $get,
             static fn(): string => RETRY_SHA,
-            static function () use (&$counts): void {
+            static function () use (&$counts): bool {
                 $counts['reruns']++;
+                return true;
             },
             static function () use (&$counts): void {
                 $counts['releases']++;
