@@ -195,6 +195,8 @@ jobs:
   docker-sapis:
     needs: source-pin
     runs-on: ubuntu-24.04
+    # A cell takes up to 7 minutes; a stall must not hold the job for six hours.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -332,6 +334,8 @@ jobs:
   clang-c-coverage:
     needs: source-pin
     runs-on: ubuntu-24.04
+    # The job takes up to 3 minutes; a stall must not hold it for six hours.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -340,8 +344,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build source image and pinned Clang edge-coverage tools
         run: |
-          docker build -f tests/docker/Dockerfile --build-arg PHP_IMAGE=php:8.3-${{ matrix.sapi }}-bookworm -t local-php-profiler-coverage:8.3-${{ matrix.sapi }} .
-          docker build -f tests/docker/ClangCoverage.Dockerfile --build-arg BASE_IMAGE=local-php-profiler-coverage:8.3-${{ matrix.sapi }} -t local-php-profiler-clang-gcov:8.3-${{ matrix.sapi }} .
+          # A stalled package mirror is stopped after 15 minutes and the build retried.
+          scripts/retry-timeout.sh 3 900 docker build -f tests/docker/Dockerfile --build-arg PHP_IMAGE=php:8.3-${{ matrix.sapi }}-bookworm -t local-php-profiler-coverage:8.3-${{ matrix.sapi }} .
+          scripts/retry-timeout.sh 3 900 docker build -f tests/docker/ClangCoverage.Dockerfile --build-arg BASE_IMAGE=local-php-profiler-coverage:8.3-${{ matrix.sapi }} -t local-php-profiler-clang-gcov:8.3-${{ matrix.sapi }} .
       - name: Require every raw first-party C line, function and edge
         run: |
           mkdir -p target/clang-gcov-${{ matrix.sapi }}
@@ -430,10 +435,13 @@ jobs:
   zts-sampling-isolation:
     needs: source-pin
     runs-on: ubuntu-24.04
+    # The job takes about a minute; a stall must not hold it for six hours.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build pinned matching Linux ZTS embed SDK and actual extension
-        run: docker build -f tests/docker/SamplingEmbed.Dockerfile -t profiler-sampling-embed .
+        # A stalled package mirror is stopped after 15 minutes and the build retried.
+        run: scripts/retry-timeout.sh 3 900 docker build -f tests/docker/SamplingEmbed.Dockerfile -t profiler-sampling-embed .
       - name: Verify sampled requests, thread destruction and DSO retirement offline
         run: |
           mkdir -p target/zts-sampling-ci
