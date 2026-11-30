@@ -1427,12 +1427,13 @@ static ZEND_FUNCTION(profiler_test_sampling_bailout_order) {
     void (*original_previous)(zend_execute_data *) = previous_interrupt;
     previous_interrupt = sampling_test_previous_handler;
     sampling_test_late_calls = 0;
-    /* The caught bailout marks the request unclean and protects the GC; the deferral left the
-     * VM interrupt requested. Restore all three, or this process would end on the unclean path,
-     * skipping the debug build's leak report for the rest of the run. */
+    /* The caught bailout marks the request unclean and protects the GC. Restore both, or this
+     * process would end on the unclean path, skipping the debug build's leak report for the
+     * rest of the run. The VM interrupt the deferral requested stays set: clearing it could
+     * also drop a sampling tick or signal requested meanwhile, and an extra interrupt is
+     * harmless. */
     bool unclean = CG(unclean_shutdown);
     bool gc_protected_before = gc_protected();
-    bool interrupt = zend_atomic_bool_load_ex(&EG(vm_interrupt));
     automatic_test_defer_bailout();
     volatile bool bailed = false;
     zend_try { sample_interrupt(EG(current_execute_data)); }
@@ -1440,7 +1441,6 @@ static ZEND_FUNCTION(profiler_test_sampling_bailout_order) {
     zend_end_try();
     CG(unclean_shutdown) = unclean;
     gc_protect(gc_protected_before);
-    zend_atomic_bool_store_ex(&EG(vm_interrupt), interrupt);
     previous_interrupt = original_previous;
     RETURN_LONG(bailed && sampling_test_late_calls == 0);
 #else

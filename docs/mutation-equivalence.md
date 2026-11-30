@@ -881,3 +881,14 @@ passes their output to the sanitizer diagnostics check. The sampling unit's
 `profiler_test_sampling_bailout_order()` restores `CG(unclean_shutdown)`, GC protection and
 `EG(vm_interrupt)` after its caught bailout. No compile command, fixture symbol, context or
 equivalent changed; source and dependency hashes renew.
+
+## 2026-11-30 Kept and removed interrupt hooks for the Off worker runs
+
+No first-party C source changed. The bridge unit's Off `worker-materialize` and `worker-end`
+runs now take `PROFILER_TEST_WORKER_INTERRUPT`. With `none` they serve with no
+`zend_interrupt_function` and check the wrapper's `false` result with the fatal error still
+pending. With `keep` they keep the sampling interrupt hook and, where sampling is supported,
+require it to raise that fatal error as the call returns. The sampling unit's
+`profiler_test_sampling_bailout_order()` no longer restores `EG(vm_interrupt)`, which could
+drop an interrupt requested meanwhile. No compile command, context or equivalent changed;
+dependency hashes renew.

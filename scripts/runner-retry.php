@@ -55,7 +55,7 @@ echo
                 return true;
             }
             // Someone reran the run after it was inspected: GitHub refuses a second rerun.
-            if (str_contains($result['stdout'] . $result['stderr'], 'This workflow is already running')) {
+            if (RunnerRetry::alreadyRunning($result['stdout'] . $result['stderr'])) {
                 return false;
             }
             throw new ProcessFailedStatus($command, $result['status'] ?? -1, $result['stderr']);

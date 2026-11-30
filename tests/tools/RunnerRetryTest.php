@@ -231,6 +231,42 @@ return [
         same([1, 0, 0], [$reruns, $releases, $sleeps]);
         same('quality run 7 attempt 1: already rerun elsewhere', $outcome);
     },
+    'only gh\'s already-running refusal counts as a concurrent rerun' => static function (): void {
+        // gh's output for run 45456810366, whose rerun raced a manual one.
+        same(
+            true,
+            RunnerRetry::alreadyRunning("gh: This workflow is already running (HTTP 403)\n"
+            . '{"message":"This workflow is already running","status":"403"}'),
+        );
+        same(false, RunnerRetry::alreadyRunning('gh: Resource not accessible by integration (HTTP 403)'));
+        same(false, RunnerRetry::alreadyRunning('gh: This workflow is already running (HTTP 500)'));
+        same(false, RunnerRetry::alreadyRunning(''));
+    },
+    'a rerun closure without a bool result is refused' => static function (): void {
+        $failed = [['conclusion' => 'failure'], unassignedJobs()];
+        $refused = false;
+        try {
+            RunnerRetry::retry(
+                7,
+                RETRY_REPOSITORY,
+                static fn(string $path): mixed => (
+                    str_ends_with($path, '/7')
+                        ? retryRun(['run_attempt' => 1])
+                        : ['jobs' => array_map(static fn(array $job): array => [
+                            ...$job,
+                            'run_attempt' => 1,
+                        ], $failed[1])]
+                ),
+                static fn(): string => RETRY_SHA,
+                static function (): void {},
+                static function (): void {},
+                static function (): void {},
+            );
+        } catch (UnexpectedValueException) {
+            $refused = true;
+        }
+        same(true, $refused);
+    },
     'unexpected API answers stop without a rerun' => static function (): void {
         $calls = 0;
         $never = static function () use (&$calls): void {
