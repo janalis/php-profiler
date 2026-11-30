@@ -10,6 +10,7 @@ require_once __DIR__ . '/lib/RunnerRetry.php';
 
 use PhpProfiler\Tooling\Arguments;
 use PhpProfiler\Tooling\Process;
+use PhpProfiler\Tooling\ProcessFailedStatus;
 use PhpProfiler\Tooling\RunnerRetry;
 
 $usage = 'runner-retry.php <repository> <quality-run-id>';
@@ -47,13 +48,18 @@ echo
         $repository,
         $get,
         $branchHead,
-        static fn() => Process::check([
-            'gh',
-            'api',
-            '--method',
-            'POST',
-            "repos/{$repository}/actions/runs/{$runId}/rerun-failed-jobs",
-        ]),
+        static function () use ($repository, $runId): bool {
+            $command = ['gh', 'api', '--method', 'POST', "repos/{$repository}/actions/runs/{$runId}/rerun-failed-jobs"];
+            $result = Process::run($command);
+            if ($result['status'] === 0) {
+                return true;
+            }
+            // Someone reran the run after it was inspected: GitHub refuses a second rerun.
+            if (str_contains($result['stdout'] . $result['stderr'], 'This workflow is already running')) {
+                return false;
+            }
+            throw new ProcessFailedStatus($command, $result['status'] ?? -1, $result['stderr']);
+        },
         static fn() => Process::check([
             'gh',
             'workflow',

@@ -69,7 +69,8 @@ final class RunnerRetry
      *
      * @param Closure(string): mixed $get GETs a repository API path
      * @param Closure(string): ?string $branchHead the branch's current head, null when gone
-     * @param Closure(): void $rerun reruns the run's failed jobs
+     * @param Closure(): bool $rerun reruns the run's failed jobs; false when the run is already
+     *     running again, rerun by someone else between the inspection and the request
      * @param Closure(): void $continueRelease dispatches the release for this run
      * @param Closure(int): void $sleep waits that many seconds
      */
@@ -102,7 +103,12 @@ final class RunnerRetry
             )) {
                 break;
             }
-            $rerun();
+            if (!$rerun()) {
+                // Whoever reran it owns that attempt. A rerun by a person starts this workflow
+                // again when it completes; one by the default token cannot exist here, since
+                // this workflow's concurrency group holds one job per run.
+                return "quality run {$runId} attempt {$attempt}: already rerun elsewhere";
+            }
             $reran = true;
             for ($poll = 0;; $poll++) {
                 if ($poll === $polls) {

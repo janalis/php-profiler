@@ -140,7 +140,10 @@ jobs:
           CLANG_PATH: /usr/bin/clang-23
           LIBCLANG_PATH: /usr/lib/llvm-23/lib
           PROFILER_COVERAGE_TOOLCHAIN: nightly-2026-11-11
+      # Diagnostic artifacts: no job downloads them, so a transient upload error (seen as
+      # ECONNRESET) must not fail a run whose checks passed. Every upload below does the same.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
         if: always()
         with:
           name: coverage
@@ -183,6 +186,7 @@ jobs:
           extensions: pdo_sqlite, curl, pcntl, ffi, posix
       - run: scripts/php-tool.sh scripts/rust-mutation.php --timeout 240 --jobs 2 --shard '${{ strategy.job-index }}/${{ strategy.job-total }}'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
         if: always()
         with:
           name: mutants-${{ matrix.shard }}
@@ -241,11 +245,13 @@ jobs:
             if test -d "$directory"; then sudo chown -R "$(id -u):$(id -g)" "$directory"; fi
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
         if: always()
         with:
           name: compatibility-${{ matrix.php }}-${{ matrix.sapi }}
           path: target/compatibility
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
         if: always() && matrix.sapi != 'apache' && !startsWith(matrix.sapi, 'frankenphp')
         with:
           name: performance-${{ matrix.php }}-${{ matrix.sapi }}
@@ -312,6 +318,7 @@ jobs:
               scripts/c-mutation.sh
             '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
         if: always()
         with:
           name: c-mutation-${{ matrix.zts }}
@@ -342,6 +349,7 @@ jobs:
             if test -d "$directory"; then sudo chown -R "$(id -u):$(id -g)" "$directory"; fi
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
         if: always()
         with:
           name: clang-c-coverage-${{ matrix.sapi }}
@@ -408,6 +416,7 @@ jobs:
           toolchain: '1.99.1'
       - run: scripts/php-tool.sh scripts/vendor-patch-mutation.php
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
         if: always()
         with:
           name: vendored-ownership-mutation-${{ matrix.php }}
@@ -433,6 +442,7 @@ jobs:
             if test -d "$directory"; then sudo chown -R "$(id -u):$(id -g)" "$directory"; fi
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
         if: always()
         with:
           name: zts-sampling-isolation
