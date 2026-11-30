@@ -59,13 +59,13 @@ return [
         $script = dirname(__DIR__, 2) . '/scripts/retry-timeout.sh';
         // Job control keeps SIGINT deliverable to the background script, as at a terminal.
         $result = Process::run(['bash', '-c', <<<SH
-            set -m
-            '{$script}' 1 30 bash -c 'sleep 30 & printf %s \$! > "\$0"; wait' '{$directory}/child' &
-            script=\$!
-            until [ -s '{$directory}/child' ]; do sleep 0.1; done
-            kill -INT "\$script"
-            wait "\$script"
-            SH]);
+                set -m
+                '{$script}' 1 30 bash -c 'sleep 30 & printf %s \$! > "\$0"; wait' '{$directory}/child' &
+                script=\$!
+                until [ -s '{$directory}/child' ]; do sleep 0.1; done
+                kill -INT "\$script"
+                wait "\$script"
+                SH]);
         same(130, $result['status'], $result['stderr']);
         $child = (string) file_get_contents("{$directory}/child");
         same(1, Process::run(['kill', '-0', $child])['status'], "child {$child} survived");
