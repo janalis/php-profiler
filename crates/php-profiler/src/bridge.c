@@ -595,8 +595,8 @@ static ZEND_NAMED_FUNCTION(profiler_handle_request) {
          * returning raises it, through the fcall end observer or the VM interrupt the
          * deferral requested, before the next request's boundaries could clear it. No
          * bailout leaves this frame, so its raw gcov edge counts stay exact. The result
-         * keeps FrankenPHP's bool return type. A request that is not a worker's still gets
-         * FrankenPHP's own refusal, and the bailout is raised as that call returns. */
+         * keeps FrankenPHP's bool return type. Detection defers only on the worker path; a
+         * call that is not a worker's still gets FrankenPHP's refusal with any older fatal. */
         if (wrap && profiler_flags.pending_bailout)
             RETURN_FALSE;
     }

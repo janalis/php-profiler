@@ -991,12 +991,20 @@ static PHP_FUNCTION(profiler_test_automatic_transports) {
     RETURN_TRUE;
 }
 /* With observers, the fcall end observer raises a fatal error the worker wrapper left pending
- * as its call returns; without them, the sampling interrupt hook does, where the platform has
- * one. Elsewhere nothing does there, so the wrapper's FrankenPHP-typed false result and the
- * still pending fatal error are visible; the flag is then cleared. */
-int profiler_sampling_supported(void);
+ * as its call returns. Without them, the sampling interrupt hook would, where the platform has
+ * one; the Off runs serve with no interrupt hook instead, so every platform sees the wrapper's
+ * FrankenPHP-typed false result and the still pending fatal error. The flag is then cleared. */
+static void (*automatic_worker_saved_interrupt)(zend_execute_data *);
+static void automatic_worker_hold_interrupt(void) {
+    automatic_worker_saved_interrupt = zend_interrupt_function;
+    if (!profiler_observer_setting())
+        zend_interrupt_function = NULL;
+}
+static void automatic_worker_release_interrupt(void) {
+    zend_interrupt_function = automatic_worker_saved_interrupt;
+}
 static bool automatic_worker_deferred_result(bool bailed, zval *result) {
-    if (profiler_observer_setting() || profiler_sampling_supported())
+    if (profiler_observer_setting())
         return bailed;
     bool correct = !bailed && Z_TYPE_P(result) == IS_FALSE && profiler_flags.pending_bailout;
     profiler_flags.pending_bailout = false;
@@ -1107,9 +1115,11 @@ static PHP_FUNCTION(profiler_test_automatic_bailout) {
         volatile bool bailed = false;
         zval result;
         ZVAL_UNDEF(&result);
+        automatic_worker_hold_interrupt();
         zend_try { result = automatic_worker_serve("automatic_test_worker_handler"); }
         zend_catch { bailed = true; }
         zend_end_try();
+        automatic_worker_release_interrupt();
         automatic_fault = 0;
         correct &= !strcmp(automatic_worker_log, "") && profiler_worker_handler == NULL;
         correct &= automatic_worker_deferred_result(bailed, &result);
@@ -1126,9 +1136,11 @@ static PHP_FUNCTION(profiler_test_automatic_bailout) {
         volatile bool bailed = false;
         zval result;
         ZVAL_UNDEF(&result);
+        automatic_worker_hold_interrupt();
         zend_try { result = automatic_worker_serve("automatic_test_worker_handler"); }
         zend_catch { bailed = true; }
         zend_end_try();
+        automatic_worker_release_interrupt();
         automatic_fault = 0;
         correct &= !strcmp(automatic_worker_log, "e") && profiler_worker_handler == NULL;
         correct &= automatic_worker_deferred_result(bailed, &result);

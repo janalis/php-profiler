@@ -4,6 +4,11 @@ All notable changes are documented here using Semantic Versioning. See the READM
 
 ## [Unreleased]
 
+### Release note corrections
+
+- alpha.22's published notes omitted its fixes: a deferred fatal error is raised before other extensions' VM interrupt handlers again, so an async signal handler cannot run user code after it (alpha.21 ran those handlers first); and every early return of the FrankenPHP worker wrapper on a deferred fatal error is `false`, keeping `frankenphp_handle_request()`'s `bool` type.
+- alpha.23's fix concerns a fatal error already pending when a request that is not a worker's calls `frankenphp_handle_request()`: it now gets FrankenPHP's own refusal, as before alpha.22. Worker detection itself defers a fatal error only on the worker path.
+
 ## [0.1.0-alpha.23] - 2026-11-29
 
 ### Commits
@@ -19,11 +24,6 @@ All notable changes are documented here using Semantic Versioning. See the READM
 ### Commits
 
 - fix: type the worker wrapper's early returns and raise deferred fatals first (#106)
-
-### Fixed
-
-- A deferred fatal error is raised before other extensions' VM interrupt handlers again, so an async signal handler cannot run user code after it. alpha.21 ran those handlers first.
-- A FrankenPHP worker call that ends on a deferred fatal error returns `false`, keeping `frankenphp_handle_request()`'s `bool` type.
 
 ## [0.1.0-alpha.21] - 2026-11-24
 
