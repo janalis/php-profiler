@@ -61,6 +61,15 @@ final class RunnerRetry
     }
 
     /**
+     * Whether `gh api`'s output for a refused rerun request says the run is already running:
+     * someone reran it after it was inspected. gh prints the API message and its status.
+     */
+    public static function alreadyRunning(string $output): bool
+    {
+        return str_contains($output, 'This workflow is already running') && str_contains($output, 'HTTP 403');
+    }
+
+    /**
      * Reruns run $runId while shouldRerun() holds, waiting for each new attempt to complete.
      * Events caused by the default token start no workflow, so a rerun's completion may not
      * reach this workflow or the release: this job waits for it, and continues the release
@@ -103,7 +112,11 @@ final class RunnerRetry
             )) {
                 break;
             }
-            if (!$rerun()) {
+            $accepted = $rerun();
+            if (!is_bool($accepted)) {
+                throw new \UnexpectedValueException('the rerun closure must return a bool');
+            }
+            if ($accepted === false) {
                 // Whoever reran it owns that attempt. A rerun by a person starts this workflow
                 // again when it completes; one by the default token cannot exist here, since
                 // this workflow's concurrency group holds one job per run.

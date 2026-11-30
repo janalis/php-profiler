@@ -96,10 +96,16 @@ if ($units) {
         }
         echo "{$mode}: isolated automatic C bailout contract passed\n";
     }
-    // Without observers only the sampling interrupt hook would raise a worker wrapper's deferred
-    // fatal error at its call's end. The test serves with no interrupt hook, so the wrapper's
-    // false result and the still pending fatal error are checked on every platform.
-    foreach (['worker-materialize', 'worker-end'] as $mode) {
+    // Without observers only the sampling interrupt hook raises a worker wrapper's deferred
+    // fatal error at its call's end. With `keep`, that hook must raise it where sampling is
+    // supported; with `none`, the test serves with no interrupt hook, so the wrapper's false
+    // result and the still pending fatal error are checked on every platform.
+    foreach ([
+        ['worker-materialize', 'none'],
+        ['worker-end', 'none'],
+        ['worker-materialize', 'keep'],
+        ['worker-end', 'keep'],
+    ] as [$mode, $interrupt]) {
         $processes = new ProcessGroups();
         try {
             $result = $processes->run(
@@ -114,7 +120,11 @@ if ($units) {
                     'profiler_test_automatic_bailout();',
                 ],
                 30,
-                [...Process::environment(), 'PROFILER_TEST_AUTOMATIC_BAILOUT' => $mode],
+                [
+                    ...Process::environment(),
+                    'PROFILER_TEST_AUTOMATIC_BAILOUT' => $mode,
+                    'PROFILER_TEST_WORKER_INTERRUPT' => $interrupt,
+                ],
                 capture: true,
             );
         } finally {
@@ -126,10 +136,10 @@ if ($units) {
         ], 'automatic native bailout without observers');
         if ($result->status !== 0 || !str_contains((string) $result->stdout, 'AUTOMATIC_C_GUARD_OK')) {
             fail(
-                "{$mode} without observers: automatic guard failed: {$result->status}: {$result->stdout}{$result->stderr}",
+                "{$mode} without observers ({$interrupt} interrupt hook): automatic guard failed: {$result->status}: {$result->stdout}{$result->stderr}",
             );
         }
-        echo "{$mode}: worker wrapper's deferred fatal error checked without observers\n";
+        echo "{$mode}: worker wrapper's deferred fatal error checked without observers ({$interrupt} interrupt hook)\n";
     }
     foreach (['decode', 'string', 'allowed', 'resolve', 'exact', 'ini'] as $mode) {
         $result = Process::run(
