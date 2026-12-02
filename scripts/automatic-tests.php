@@ -717,9 +717,10 @@ if (PHP_OS_FAMILY === 'Linux') {
 function serverRequest(int $port, ?string $token, string $path = '/'): ?string
 {
     $response = HttpClient::get($port, $path, $token === null ? [] : ['X-Php-Profiler-Trigger' => $token]);
-    if ($path === '/fatal') {
+    $fatal = ['/fatal' => 'Cannot redeclare', '/oom' => 'Allowed memory size'][$path] ?? null;
+    if ($fatal !== null) {
         check(
-            $response['status'] === 200 && str_contains($response['body'], 'Allowed memory size'),
+            $response['status'] === 200 && str_contains($response['body'], $fatal),
             $response['status'],
             $response['body'],
         );
@@ -878,9 +879,15 @@ if ((string) getenv('FRANKENPHP') !== '') {
             if ($_SERVER['REQUEST_URI'] === '/throw') {
                 throw new RuntimeException('worker handler failure');
             }
-            // A real fatal error: the bailout leaves the profiler's callback and
-            // frankenphp_handle_request(), and FrankenPHP restarts the worker script.
+            // A fatal error: the bailout leaves the profiler's callback and
+            // frankenphp_handle_request(), and FrankenPHP restarts the worker script. A
+            // redeclaration is a compile error, which bails out on every PHP version.
             if ($_SERVER['REQUEST_URI'] === '/fatal') {
+                eval('function profiler_worker_teardown(): void {}');
+            }
+            // Running out of memory bails out before PHP 8.3.36, 8.4.27 and 8.5.12; from then
+            // on it unwinds as exit() does, and the callback returns.
+            if ($_SERVER['REQUEST_URI'] === '/oom') {
                 ini_set('memory_limit', '16M');
                 $blocks = [];
                 while (true) {
@@ -975,15 +982,15 @@ if ((string) getenv('FRANKENPHP') !== '') {
     $start = array_values(array_diff_key($found, array_flip($served)))[0];
     check($start['elapsed_wall_ns'] < 1_000_000_000, $start['elapsed_wall_ns']);
     // A fatal error in the application's callback ends that request's capture before the
-    // bailout reaches FrankenPHP, which answers with PHP's message and restarts the worker;
-    // the worker script's shutdown functions are not in it, and every later request is
-    // captured by the new worker script.
+    // bailout, or the unwinding of an out-of-memory error on recent PHP, reaches FrankenPHP,
+    // which answers with PHP's message and restarts the worker; the worker script's shutdown
+    // functions are not in it, and every later request is captured by the new worker script.
     $requests = [
         [$secret, '/'],
         [$secret, '/fatal'],
         [$secret, '/'],
         [$secret, '/'],
-        [$secret, '/fatal'],
+        [$secret, '/oom'],
         [$secret, '/'],
     ];
     // FrankenPHP 1.3 and 1.9 log no restart; the requests served after each fatal error show it.
@@ -995,7 +1002,8 @@ if ((string) getenv('FRANKENPHP') !== '') {
     sort($reportNames);
     check($reportNames === $names, $reportNames, $ids);
     // The shutdown function ran after each fatal error, so its absence below is meaningful.
-    check(count(array_keys($teardowns, '/fatal', true)) === 2, $teardowns);
+    $teardownCounts = array_count_values($teardowns);
+    check(($teardownCounts['/fatal'] ?? 0) === 1 && ($teardownCounts['/oom'] ?? 0) === 1, $teardowns);
     $tornDown = array_filter(
         $found,
         static fn(array $report): bool => isset($report['functions']['profiler_worker_teardown']),
