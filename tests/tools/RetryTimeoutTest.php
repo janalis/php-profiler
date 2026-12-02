@@ -96,11 +96,13 @@ return [
     },
     'a second signal during the cleanup still kills a command that ignores TERM' => static function (): void {
         // GitHub cancels a job with INT, then TERM a few seconds later, inside the TERM grace.
+        // The command notes each TERM it shrugs off, so the second signal is sent only once the
+        // cleanup has begun.
         $directory = temporaryDirectory();
         $script = dirname(__DIR__, 2) . '/scripts/retry-timeout.sh';
         $result = Process::run(['bash', '-c', <<<SH
                 set -m
-                '{$script}' 1 60 bash -c 'trap "" TERM; printf %s \$\$ > "\$0"; sleep 30' '{$directory}/command' &
+                '{$script}' 1 60 bash -c 'trap "printf t >> \"\$0.term\"" TERM; printf %s \$\$ > "\$0"; while :; do sleep 1; done' '{$directory}/command' &
                 script=\$!
                 for ((tenth = 0; tenth < 100; tenth++)); do
                     [ -s '{$directory}/command' ] && break
@@ -108,13 +110,30 @@ return [
                 done
                 [ -s '{$directory}/command' ] || exit 99
                 kill -INT "\$script"
-                sleep 1
+                for ((tenth = 0; tenth < 50; tenth++)); do
+                    [ -s '{$directory}/command.term' ] && break
+                    sleep 0.1
+                done
+                [ -s '{$directory}/command.term' ] || exit 98
                 kill -TERM "\$script"
                 wait "\$script"
                 SH]);
         same(130, $result['status'], $result['stderr']);
         $command = (string) file_get_contents("{$directory}/command");
         same(1, Process::run(['kill', '-0', $command])['status'], "command {$command} survived");
+    },
+    'the command keeps the caller\'s descriptor 3' => static function (): void {
+        $directory = temporaryDirectory();
+        $result = Process::run([
+            'bash',
+            '-c',
+            sprintf(
+                "%s 1 30 bash -c 'printf reported >&3' 3> %s",
+                escapeshellarg(dirname(__DIR__, 2) . '/scripts/retry-timeout.sh'),
+                escapeshellarg("{$directory}/fd3"),
+            ),
+        ]);
+        same([0, 'reported'], [$result['status'], (string) @file_get_contents("{$directory}/fd3")], $result['stderr']);
     },
     'a helper left running by a failed command is stopped' => static function (): void {
         [$status, , $stderr, $counter] = retryTimeout(

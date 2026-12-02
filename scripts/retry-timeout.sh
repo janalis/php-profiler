@@ -37,33 +37,35 @@ for ((attempt = 1; ; attempt++)); do
   # Job control gives each background job its own process group, so a timeout reaches what the
   # command started, such as docker's buildx plugin, and not only the command itself. It is on
   # only while the jobs start, and the script's own stderr goes nowhere meanwhile, so bash prints
-  # no job status line even for a command that ends at once; the command keeps the real stderr.
+  # no job status line even for a command that ends at once; the command keeps the real stderr,
+  # saved on descriptor 9, which the command therefore does not inherit from the caller. The
+  # redirections hold for the braces alone, so they end with them on every path.
   # Without it a background job reads /dev/null; with it the job would read the caller's input,
   # or stop on a terminal read, so the command is given /dev/null explicitly.
-  exec 3>&2 2> /dev/null
-  set -m
-  "$@" < /dev/null 2>&3 3>&- &
-  command_pid=$!
-  # When time is up, the watchdog marks the attempt and, if the command itself is still there,
-  # sends TERM to its group. It sends KILL if the group outlives TERM by a minute. Its output
-  # goes nowhere, so a leftover sleep never holds the caller's pipes open.
-  (
-    sleep "$seconds"
-    printf 'fired\n' > "$marker"
-    if ! kill -0 "$command_pid" 2> /dev/null || ! kill -TERM -- "-$command_pid" 2> /dev/null; then
-      printf 'missed\n' >> "$marker"
-      exit 0
-    fi
-    printf 'killed\n' >> "$marker"
-    for ((second = 0; second < 60; second++)); do
-      kill -0 -- "-$command_pid" 2> /dev/null || exit 0
-      sleep 1
-    done
-    kill -KILL -- "-$command_pid" 2> /dev/null || true
-  ) < /dev/null > /dev/null 2>&1 3>&- &
-  watchdog_pid=$!
-  set +m
-  exec 2>&3 3>&-
+  {
+    set -m
+    "$@" < /dev/null 2>&9 9>&- &
+    command_pid=$!
+    # When time is up, the watchdog marks the attempt and, if the command itself is still there,
+    # sends TERM to its group. It sends KILL if the group outlives TERM by a minute. Its output
+    # goes nowhere, so a leftover sleep never holds the caller's pipes open.
+    (
+      sleep "$seconds"
+      printf 'fired\n' > "$marker"
+      if ! kill -0 "$command_pid" 2> /dev/null || ! kill -TERM -- "-$command_pid" 2> /dev/null; then
+        printf 'missed\n' >> "$marker"
+        exit 0
+      fi
+      printf 'killed\n' >> "$marker"
+      for ((second = 0; second < 60; second++)); do
+        kill -0 -- "-$command_pid" 2> /dev/null || exit 0
+        sleep 1
+      done
+      kill -KILL -- "-$command_pid" 2> /dev/null || true
+    ) < /dev/null > /dev/null 2>&1 9>&- &
+    watchdog_pid=$!
+    set +m
+  } 9>&2 2> /dev/null
   status=0
   wait "$command_pid" || status=$?
   # A watchdog that fired is left to finish, so the marker says whether it stopped the command
@@ -85,8 +87,10 @@ for ((attempt = 1; ; attempt++)); do
   fi
   if ! grep -qx killed "$marker"; then
     # A failed command's leftovers would hold the caller's pipes open: the EXIT trap stops its
-    # group.
+    # group. A group already gone is forgotten at once, so its number, free for reuse, is never
+    # signalled.
     watchdog_pid=
+    kill -0 -- "-$command_pid" 2> /dev/null || command_pid=
     exit "$status"
   fi
   command_pid=
