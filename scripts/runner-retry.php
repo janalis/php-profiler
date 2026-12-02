@@ -43,7 +43,7 @@ $branchHead = static function (string $branch) use ($repository): ?string {
     ]);
     return $result['status'] === 0 ? trim($result['stdout']) : null;
 };
-$retry = static fn(int $runId): string => RunnerRetry::retry(
+$retry = static fn(int $runId, int $polls = 330): string => RunnerRetry::retry(
     $runId,
     $repository,
     $get,
@@ -73,24 +73,39 @@ $retry = static fn(int $runId): string => RunnerRetry::retry(
         "quality_run_id={$runId}",
     ]),
     static fn(int $seconds) => sleep($seconds),
+    $polls,
 );
 if (!$sweep) {
     echo $retry((int) $positionals[1]), "\n";
     exit(0);
 }
-// Failed quality runs whose completion may never have started the retry job. A run is listed by
-// its creation, which can precede its last attempt by hours of reruns.
-$runs = $get(
-    'actions/workflows/ci.yml/runs?status=failure&per_page=100&created=%3E%3D'
+// Failed quality runs whose completion may never have started the retry job, every page of them.
+// A run is listed by its creation, which can precede its last attempt by hours of reruns.
+$listed = Process::output([
+    'gh',
+    'api',
+    '--paginate',
+    '--jq',
+    '.workflow_runs[]',
+    "repos/{$repository}/actions/workflows/ci.yml/runs?status=failure&per_page=100&created=%3E%3D"
         . gmdate('Y-m-d\TH:i:s\Z', time() - (2 * RunnerRetry::SWEEP_WINDOW_SECONDS)),
-);
-$candidates = RunnerRetry::sweepCandidates(
-    is_array($runs) && is_array($runs['workflow_runs'] ?? null) ? $runs['workflow_runs'] : [],
-    time(),
-);
+]);
+$runs = [];
+foreach (preg_split('/\R/', trim($listed), flags: PREG_SPLIT_NO_EMPTY) as $line) {
+    $runs[] = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
+}
+$candidates = RunnerRetry::sweepCandidates($runs, time());
 if ($candidates === []) {
     echo "no failed quality run to sweep\n";
 }
-foreach ($candidates as $runId) {
-    echo $retry($runId), "\n";
+// A run that cannot be handled, such as one deleted since the listing, does not stop the others.
+$failures = 0;
+foreach ($candidates as ['id' => $runId, 'wait' => $wait]) {
+    try {
+        echo $retry($runId, $wait ? 330 : 0), "\n";
+    } catch (Throwable $error) {
+        fwrite(STDERR, "quality run {$runId}: {$error->getMessage()}\n");
+        $failures++;
+    }
 }
+exit($failures === 0 ? 0 : 1);
