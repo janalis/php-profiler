@@ -889,6 +889,11 @@ if ((string) getenv('FRANKENPHP') !== '') {
             }
             echo 'ok';
         };
+        // The worker script's teardown after a fatal error belongs to no request's capture.
+        function profiler_worker_teardown(): void {}
+        register_shutdown_function(static function (): void {
+            profiler_worker_teardown();
+        });
         WorkerHandler::$handler = $handler;
         $callbacks = [$handler, [WorkerHandler::class, 'serve']];
         $served = 0;
@@ -968,7 +973,8 @@ if ((string) getenv('FRANKENPHP') !== '') {
     check($start['elapsed_wall_ns'] < 1_000_000_000, $start['elapsed_wall_ns']);
     // A fatal error in the application's callback ends that request's capture before the
     // bailout reaches FrankenPHP, which answers with PHP's message and restarts the worker;
-    // every later request is captured by the new worker script.
+    // the worker script's shutdown functions are not in it, and every later request is
+    // captured by the new worker script.
     $requests = [
         [$secret, '/'],
         [$secret, '/fatal'],
@@ -985,6 +991,11 @@ if ((string) getenv('FRANKENPHP') !== '') {
     sort($reportNames);
     check($reportNames === $names, $reportNames, $ids);
     check(substr_count($log, 'unexpected termination, restarting') === 2, $log);
+    $tornDown = array_filter(
+        $found,
+        static fn(array $report): bool => isset($report['functions']['profiler_worker_teardown']),
+    );
+    check($tornDown === [], array_keys($tornDown));
     echo "automatic FrankenPHP worker checks passed\n";
 
     // Outside worker mode FrankenPHP refuses frankenphp_handle_request(); the request keeps
