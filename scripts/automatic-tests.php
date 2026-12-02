@@ -711,12 +711,19 @@ if (PHP_OS_FAMILY === 'Linux') {
 
 /**
  * Sends a GET and returns the response's X-Php-Profiler-Id. Only a worker's throwing
- * handler may answer 500, and that response still names the capture.
+ * handler may answer 500, and that response still names the capture. A worker's fatal error
+ * answers with PHP's message.
  */
 function serverRequest(int $port, ?string $token, string $path = '/'): ?string
 {
     $response = HttpClient::get($port, $path, $token === null ? [] : ['X-Php-Profiler-Trigger' => $token]);
-    if ($response['status'] >= 400) {
+    if ($path === '/fatal') {
+        check(
+            $response['status'] === 200 && str_contains($response['body'], 'Allowed memory size'),
+            $response['status'],
+            $response['body'],
+        );
+    } elseif ($response['status'] >= 400) {
         check($path === '/throw' && $response['status'] === 500, $path, $response['status']);
     } elseif ($path === '/throw') {
         // A worker reports its handler's uncaught exception in that response.
@@ -871,6 +878,15 @@ if ((string) getenv('FRANKENPHP') !== '') {
             if ($_SERVER['REQUEST_URI'] === '/throw') {
                 throw new RuntimeException('worker handler failure');
             }
+            // A real fatal error: the bailout leaves the profiler's callback and
+            // frankenphp_handle_request(), and FrankenPHP restarts the worker script.
+            if ($_SERVER['REQUEST_URI'] === '/fatal') {
+                ini_set('memory_limit', '16M');
+                $blocks = [];
+                while (true) {
+                    $blocks[] = str_repeat('x', 1 << 20);
+                }
+            }
             echo 'ok';
         };
         WorkerHandler::$handler = $handler;
@@ -950,6 +966,25 @@ if ((string) getenv('FRANKENPHP') !== '') {
     check(count($found) === 6 && array_diff($served, array_keys($found)) === [], $ids, array_keys($found));
     $start = array_values(array_diff_key($found, array_flip($served)))[0];
     check($start['elapsed_wall_ns'] < 1_000_000_000, $start['elapsed_wall_ns']);
+    // A fatal error in the application's callback ends that request's capture before the
+    // bailout reaches FrankenPHP, which answers with PHP's message and restarts the worker;
+    // every later request is captured by the new worker script.
+    $requests = [
+        [$secret, '/'],
+        [$secret, '/fatal'],
+        [$secret, '/'],
+        [$secret, '/'],
+        [$secret, '/fatal'],
+        [$secret, '/'],
+    ];
+    [$ids, $found, $log] = $frankenWorker('trigger', $requests);
+    check(!in_array(null, $ids, true) && count(array_unique($ids)) === count($ids), $ids, $log);
+    $names = array_map(static fn(string $identifier): string => "php-profile-{$identifier}.json", $ids);
+    sort($names);
+    $reportNames = array_keys($found);
+    sort($reportNames);
+    check($reportNames === $names, $reportNames, $ids);
+    check(substr_count($log, 'unexpected termination, restarting') === 2, $log);
     echo "automatic FrankenPHP worker checks passed\n";
 
     // Outside worker mode FrankenPHP refuses frankenphp_handle_request(); the request keeps
