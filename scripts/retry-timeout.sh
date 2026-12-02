@@ -26,7 +26,9 @@ stop() {
     kill -KILL -- "-$command_pid" 2> /dev/null || true
   fi
 }
-trap 'stop; rm -f "$marker"' EXIT
+# Cleanup ignores further signals: GitHub cancels a job with INT and then TERM a few seconds
+# later, and a TERM that exits from within the cleanup would skip the KILL that follows it.
+trap 'trap "" HUP INT TERM; stop; rm -f "$marker"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -34,21 +36,21 @@ for ((attempt = 1; ; attempt++)); do
   : > "$marker"
   # Job control gives each background job its own process group, so a timeout reaches what the
   # command started, such as docker's buildx plugin, and not only the command itself. It is on
-  # only while each job starts, so bash prints no job status lines for a job that ends later.
+  # only while the jobs start, and the script's own stderr goes nowhere meanwhile, so bash prints
+  # no job status line even for a command that ends at once; the command keeps the real stderr.
   # Without it a background job reads /dev/null; with it the job would read the caller's input,
   # or stop on a terminal read, so the command is given /dev/null explicitly.
+  exec 3>&2 2> /dev/null
   set -m
-  "$@" < /dev/null &
+  "$@" < /dev/null 2>&3 3>&- &
   command_pid=$!
-  set +m
-  # When time is up, the watchdog marks the attempt, sends TERM to the command's group and notes
-  # whether anything was left to stop. It sends KILL if the group outlives TERM by a minute. Its
-  # output goes nowhere, so a leftover sleep never holds the caller's pipes open.
-  set -m
+  # When time is up, the watchdog marks the attempt and, if the command itself is still there,
+  # sends TERM to its group. It sends KILL if the group outlives TERM by a minute. Its output
+  # goes nowhere, so a leftover sleep never holds the caller's pipes open.
   (
     sleep "$seconds"
     printf 'fired\n' > "$marker"
-    if ! kill -TERM -- "-$command_pid" 2> /dev/null; then
+    if ! kill -0 "$command_pid" 2> /dev/null || ! kill -TERM -- "-$command_pid" 2> /dev/null; then
       printf 'missed\n' >> "$marker"
       exit 0
     fi
@@ -58,9 +60,10 @@ for ((attempt = 1; ; attempt++)); do
       sleep 1
     done
     kill -KILL -- "-$command_pid" 2> /dev/null || true
-  ) < /dev/null > /dev/null 2>&1 &
+  ) < /dev/null > /dev/null 2>&1 3>&- &
   watchdog_pid=$!
   set +m
+  exec 2>&3 3>&-
   status=0
   wait "$command_pid" || status=$?
   # A watchdog that fired is left to finish, so the marker says whether it stopped the command
@@ -71,14 +74,23 @@ for ((attempt = 1; ; attempt++)); do
     kill -TERM -- "-$watchdog_pid" 2> /dev/null || true
     wait "$watchdog_pid" 2> /dev/null || true
   fi
-  command_pid=
-  watchdog_pid=
   # A command that succeeded or failed on its own as the time ran out was not stopped. One that
   # fails on its own in the instant before the watchdog's TERM, while bash has not yet reaped
   # it, still counts as stopped: its status cannot tell a failure from a TERM it handled.
-  if ((status == 0)) || ! grep -qx killed "$marker"; then
+  if ((status == 0)); then
+    # Helpers a successful command left running, such as a daemon, are its business.
+    command_pid=
+    watchdog_pid=
+    exit 0
+  fi
+  if ! grep -qx killed "$marker"; then
+    # A failed command's leftovers would hold the caller's pipes open: the EXIT trap stops its
+    # group.
+    watchdog_pid=
     exit "$status"
   fi
+  command_pid=
+  watchdog_pid=
   printf 'attempt %d of %d timed out after %ds\n' "$attempt" "$attempts" "$seconds" >&2
   if ((attempt == attempts)); then
     exit 124

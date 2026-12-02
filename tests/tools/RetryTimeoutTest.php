@@ -94,6 +94,40 @@ return [
         $command = (string) file_get_contents("{$directory}/command");
         same(1, Process::run(['kill', '-0', $command])['status'], "command {$command} survived");
     },
+    'a second signal during the cleanup still kills a command that ignores TERM' => static function (): void {
+        // GitHub cancels a job with INT, then TERM a few seconds later, inside the TERM grace.
+        $directory = temporaryDirectory();
+        $script = dirname(__DIR__, 2) . '/scripts/retry-timeout.sh';
+        $result = Process::run(['bash', '-c', <<<SH
+                set -m
+                '{$script}' 1 60 bash -c 'trap "" TERM; printf %s \$\$ > "\$0"; sleep 30' '{$directory}/command' &
+                script=\$!
+                for ((tenth = 0; tenth < 100; tenth++)); do
+                    [ -s '{$directory}/command' ] && break
+                    sleep 0.1
+                done
+                [ -s '{$directory}/command' ] || exit 99
+                kill -INT "\$script"
+                sleep 1
+                kill -TERM "\$script"
+                wait "\$script"
+                SH]);
+        same(130, $result['status'], $result['stderr']);
+        $command = (string) file_get_contents("{$directory}/command");
+        same(1, Process::run(['kill', '-0', $command])['status'], "command {$command} survived");
+    },
+    'a helper left running by a failed command is stopped' => static function (): void {
+        [$status, , $stderr, $counter] = retryTimeout(
+            '1',
+            '30',
+            'sleep 30 > /dev/null 2>&1 & printf %s $! > "$COUNTER.helper"; exit 5',
+        );
+        same(5, $status, $stderr);
+        $helper = (string) file_get_contents("{$counter}.helper");
+        $alive = Process::run(['kill', '-0', $helper])['status'];
+        Process::run(['kill', $helper]);
+        same(1, $alive, "helper {$helper} survived");
+    },
     'the command reads no input from the caller' => static function (): void {
         $result = Process::run([
             'bash',
