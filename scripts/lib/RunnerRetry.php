@@ -60,6 +60,44 @@ final class RunnerRetry
         return $unassigned > 0;
     }
 
+    /** How long a failed run is left to the retry job its completion starts, before a sweep. */
+    public const int SWEEP_GRACE_SECONDS = 15 * 60;
+
+    /** How far back a sweep looks: older failures are left alone. */
+    public const int SWEEP_WINDOW_SECONDS = 6 * 3600;
+
+    /**
+     * The failed quality runs a scheduled sweep should hand to retry(), newest first. GitHub can
+     * drop the completion event that starts the retry job, as during an Actions incident; the
+     * sweep picks up such runs once the event's job would long have rerun them. A run already
+     * rerun is no longer a completed failure, and retry() itself decides whether to rerun.
+     *
+     * @param list<array<string, mixed>> $runs workflow runs, as the REST API lists them
+     * @return list<int>
+     */
+    public static function sweepCandidates(array $runs, int $now): array
+    {
+        $candidates = [];
+        foreach ($runs as $run) {
+            $updated = strtotime((string) ($run['updated_at'] ?? ''));
+            if (
+                ($run['name'] ?? null) !== 'quality'
+                || ($run['status'] ?? null) !== 'completed'
+                || ($run['conclusion'] ?? null) !== 'failure'
+                || !is_int($run['id'] ?? null)
+                || ($run['run_attempt'] ?? self::MAX_ATTEMPTS) >= self::MAX_ATTEMPTS
+                || $updated === false
+                || ($now - $updated) < self::SWEEP_GRACE_SECONDS
+                || ($now - $updated) > self::SWEEP_WINDOW_SECONDS
+            ) {
+                continue;
+            }
+            $candidates[$run['id']] = $updated;
+        }
+        arsort($candidates);
+        return array_keys($candidates);
+    }
+
     /**
      * Whether `gh api`'s output for a refused rerun request says the run is already running:
      * someone reran it after it was inspected. gh prints the API message and its status.
@@ -82,6 +120,7 @@ final class RunnerRetry
      *     running again, rerun by someone else between the inspection and the request
      * @param Closure(): void $continueRelease dispatches the release for this run
      * @param Closure(int): void $sleep waits that many seconds
+     * @param int $polls minute-long waits for all reruns together, within the job's time limit
      */
     public static function retry(
         int $runId,
@@ -94,6 +133,7 @@ final class RunnerRetry
         int $polls = 330,
     ): string {
         $reran = false;
+        $poll = 0;
         while (true) {
             $run = $get("actions/runs/{$runId}");
             $attempt = is_array($run) ? $run['run_attempt'] ?? null : null;
@@ -123,11 +163,14 @@ final class RunnerRetry
                 return "quality run {$runId} attempt {$attempt}: already rerun elsewhere";
             }
             $reran = true;
-            for ($poll = 0;; $poll++) {
-                if ($poll === $polls) {
+            // The polls are shared by every rerun, so the wait ends here, with a message, before
+            // the job's own time limit cuts it short.
+            while (true) {
+                if ($poll >= $polls) {
                     return "quality run {$runId}: attempt " . ($attempt + 1) . ' did not complete in time';
                 }
                 $sleep(60);
+                $poll++;
                 $next = $get("actions/runs/{$runId}");
                 if (
                     is_array($next)
