@@ -62,13 +62,72 @@ return [
                 set -m
                 '{$script}' 1 30 bash -c 'sleep 30 & printf %s \$! > "\$0"; wait' '{$directory}/child' &
                 script=\$!
-                until [ -s '{$directory}/child' ]; do sleep 0.1; done
+                for ((tenth = 0; tenth < 100; tenth++)); do
+                    [ -s '{$directory}/child' ] && break
+                    sleep 0.1
+                done
+                [ -s '{$directory}/child' ] || exit 99
                 kill -INT "\$script"
                 wait "\$script"
                 SH]);
         same(130, $result['status'], $result['stderr']);
+        // The script waits for the command's group to go before it exits.
         $child = (string) file_get_contents("{$directory}/child");
         same(1, Process::run(['kill', '-0', $child])['status'], "child {$child} survived");
+    },
+    'an interrupted run kills a command that ignores TERM' => static function (): void {
+        $directory = temporaryDirectory();
+        $script = dirname(__DIR__, 2) . '/scripts/retry-timeout.sh';
+        $result = Process::run(['bash', '-c', <<<SH
+                set -m
+                '{$script}' 1 60 bash -c 'trap "" TERM; printf %s \$\$ > "\$0"; sleep 30' '{$directory}/command' &
+                script=\$!
+                for ((tenth = 0; tenth < 100; tenth++)); do
+                    [ -s '{$directory}/command' ] && break
+                    sleep 0.1
+                done
+                [ -s '{$directory}/command' ] || exit 99
+                kill -INT "\$script"
+                wait "\$script"
+                SH]);
+        same(130, $result['status'], $result['stderr']);
+        $command = (string) file_get_contents("{$directory}/command");
+        same(1, Process::run(['kill', '-0', $command])['status'], "command {$command} survived");
+    },
+    'the command reads no input from the caller' => static function (): void {
+        $result = Process::run([
+            'bash',
+            '-c',
+            sprintf(
+                "printf 'caller input' | %s 1 30 cat",
+                escapeshellarg(dirname(__DIR__, 2) . '/scripts/retry-timeout.sh'),
+            ),
+        ]);
+        same([0, ''], [$result['status'], $result['stdout']], $result['stderr']);
+    },
+    'a command that fails at once prints no job status line' => static function (): void {
+        [$status, , $stderr] = retryTimeout('1', '30', 'exit 3');
+        same([3, ''], [$status, $stderr]);
+        $result = Process::run([
+            dirname(__DIR__, 2) . '/scripts/retry-timeout.sh',
+            '1',
+            '30',
+            'profiler-no-such-command',
+        ]);
+        same(127, $result['status'], $result['stderr']);
+        same(false, str_contains($result['stderr'], 'Exit 127'), $result['stderr']);
+    },
+    'a helper left running by a successful command is kept' => static function (): void {
+        [$status, , $stderr, $counter] = retryTimeout(
+            '1',
+            '30',
+            'sleep 30 > /dev/null 2>&1 & printf %s $! > "$COUNTER.helper"',
+        );
+        same(0, $status, $stderr);
+        $helper = (string) file_get_contents("{$counter}.helper");
+        $alive = Process::run(['kill', '-0', $helper])['status'];
+        Process::run(['kill', $helper]);
+        same(0, $alive, "helper {$helper} was stopped");
     },
     'usage errors exit with status 2' => static function (): void {
         foreach ([['0', '1', 'true'], ['1', 'x', 'true'], ['1', '1']] as $arguments) {

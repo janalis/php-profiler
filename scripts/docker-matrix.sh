@@ -57,7 +57,7 @@ for version in ${PHP_VERSIONS:-8.3 8.4 8.5 8.6}; do
       php_image="dunglas/frankenphp:${frankenphp_release:+${frankenphp_release}-}php${version}-bookworm"
     fi
     # A stalled package mirror is stopped after 15 minutes and the build retried.
-    scripts/retry-timeout.sh 3 900 \
+    "$snapshot/scripts/retry-timeout.sh" 3 900 \
       docker build -f "$snapshot/tests/docker/Dockerfile" --build-arg "PHP_IMAGE=$php_image" -t "$image" "$snapshot"
     expected_zts=nts
     if [[ "$sapi" == zts || "$sapi" == frankenphp* ]]; then expected_zts=ts; fi
