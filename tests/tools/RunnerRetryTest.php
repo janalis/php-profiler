@@ -113,6 +113,31 @@ function passedJobs(): array
 }
 
 return [
+    'a sweep takes failed runs past the grace, newest first' => static function (): void {
+        $now = 1_800_000_000;
+        $at = static fn(int $ago): string => gmdate('Y-m-d\TH:i:s\Z', $now - $ago);
+        $grace = RunnerRetry::SWEEP_GRACE_SECONDS;
+        $runs = [
+            retryRun(['id' => 1, 'updated_at' => $at($grace + 600)]),
+            retryRun(['id' => 2, 'updated_at' => $at($grace + 60)]),
+            // Its completion's retry job has not had its turn yet.
+            retryRun(['id' => 3, 'updated_at' => $at($grace - 60)]),
+            retryRun(['id' => 4, 'updated_at' => $at(RunnerRetry::SWEEP_WINDOW_SECONDS + 60)]),
+            retryRun(['id' => 5, 'updated_at' => $at($grace + 60), 'run_attempt' => RunnerRetry::MAX_ATTEMPTS]),
+            retryRun(['id' => 6, 'updated_at' => $at($grace + 60), 'status' => 'in_progress']),
+            retryRun(['id' => 7, 'updated_at' => $at($grace + 60), 'conclusion' => 'success']),
+            retryRun(['id' => 8, 'updated_at' => $at($grace + 60), 'name' => 'release']),
+            retryRun(['id' => 9, 'updated_at' => 'not a date']),
+            retryRun(['id' => '10', 'updated_at' => $at($grace + 60)]),
+            retryRun([
+                'id' => 11,
+                'updated_at' => $at($grace + 60),
+                'run_attempt' => RunnerRetry::MAX_ATTEMPTS - 1,
+            ]),
+        ];
+        same([2, 11, 1], RunnerRetry::sweepCandidates($runs, $now));
+        same([], RunnerRetry::sweepCandidates([], $now));
+    },
     'a job that never got a runner is rerun' => static function (): void {
         same(true, RunnerRetry::shouldRerun(retryRun(), unassignedJobs(), RETRY_REPOSITORY, RETRY_SHA));
         // A null runner name, as the API gives for jobs that never queued, counts as none.
@@ -223,6 +248,17 @@ return [
         [$outcome, $reruns, $releases, $sleeps] = retryScenario([$failed, $failed], ['event' => 'push'], 2, false);
         same([1, 0, 2], [$reruns, $releases, $sleeps]);
         same('quality run 7: attempt 2 did not complete in time', $outcome);
+    },
+    'the reruns share one wait budget' => static function (): void {
+        // Each rerun here completes on its first poll; two polls cannot cover three reruns.
+        $failed = [['conclusion' => 'failure'], unassignedJobs()];
+        [$outcome, $reruns, $releases, $sleeps] = retryScenario(
+            [$failed, $failed, $failed, $failed],
+            ['event' => 'push'],
+            2,
+        );
+        same([3, 0, 2], [$reruns, $releases, $sleeps], $outcome);
+        same('quality run 7: attempt 4 did not complete in time', $outcome);
     },
     'a run already rerun elsewhere is left to that rerun' => static function (): void {
         // GitHub refuses the request when someone reran the run after it was inspected.

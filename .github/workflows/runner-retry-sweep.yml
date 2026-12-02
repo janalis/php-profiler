@@ -1,0 +1,31 @@
+name: runner-retry-sweep
+# GitHub can drop the completion event that starts runner-retry, as during an Actions incident,
+# leaving a run whose jobs never got a runner failed with no rerun. This sweep hands such runs,
+# once runner-retry would long have rerun them, to the same retry; a run already rerun, or one
+# that failed for any other reason, is left alone.
+on:
+  schedule:
+    - cron: '23,53 * * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: runner-retry-sweep
+  cancel-in-progress: false
+jobs:
+  sweep:
+    runs-on: ubuntu-24.04
+    # The reruns share 330 minutes of waiting (RunnerRetry::retry), so the job says why it stopped
+    # instead of being cut off.
+    timeout-minutes: 345
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rerun failed runs whose retry never started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: scripts/php-tool.sh scripts/runner-retry.php "$REPOSITORY" --sweep
