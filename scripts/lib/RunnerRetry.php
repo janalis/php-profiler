@@ -63,17 +63,23 @@ final class RunnerRetry
     /** How long a failed run is left to the retry job its completion starts, before a sweep. */
     public const int SWEEP_GRACE_SECONDS = 15 * 60;
 
-    /** How far back a sweep looks: older failures are left alone. */
-    public const int SWEEP_WINDOW_SECONDS = 6 * 3600;
+    /**
+     * How far back a sweep looks: older failures are left alone. It outlasts a sweep that spends
+     * the whole wait on a main run, holding back the sweeps after it.
+     */
+    public const int SWEEP_WINDOW_SECONDS = 12 * 3600;
 
     /**
-     * The failed quality runs a scheduled sweep should hand to retry(), newest first. GitHub can
-     * drop the completion event that starts the retry job, as during an Actions incident; the
-     * sweep picks up such runs once the event's job would long have rerun them. A run already
-     * rerun is no longer a completed failure, and retry() itself decides whether to rerun.
+     * The failed quality runs a scheduled sweep should hand to retry(), newest first, and
+     * whether to wait for their reruns. GitHub can drop the completion event that starts the
+     * retry job, as during an Actions incident; the sweep picks up such runs once the event's job
+     * would long have rerun them. A run already rerun is no longer a completed failure, and
+     * retry() itself decides whether to rerun. Only a main push run is waited for, so that the
+     * release continues when it passes; it comes last, after the runs rerun without a wait. Any
+     * other run's rerun, when it fails again, is left to a later sweep.
      *
      * @param list<array<string, mixed>> $runs workflow runs, as the REST API lists them
-     * @return list<int>
+     * @return list<array{id: int, wait: bool}>
      */
     public static function sweepCandidates(array $runs, int $now): array
     {
@@ -92,10 +98,16 @@ final class RunnerRetry
             ) {
                 continue;
             }
-            $candidates[$run['id']] = $updated;
+            $wait = ($run['event'] ?? null) === 'push' && ($run['head_branch'] ?? null) === 'main';
+            $candidates[] = ['id' => $run['id'], 'wait' => $wait, 'updated' => $updated];
         }
-        arsort($candidates);
-        return array_keys($candidates);
+        usort(
+            $candidates,
+            static fn(array $left, array $right): int => (
+                [$left['wait'], $right['updated']] <=> [$right['wait'], $left['updated']]
+            ),
+        );
+        return array_map(static fn(array $run): array => ['id' => $run['id'], 'wait' => $run['wait']], $candidates);
     }
 
     /**
@@ -120,7 +132,8 @@ final class RunnerRetry
      *     running again, rerun by someone else between the inspection and the request
      * @param Closure(): void $continueRelease dispatches the release for this run
      * @param Closure(int): void $sleep waits that many seconds
-     * @param int $polls minute-long waits for all reruns together, within the job's time limit
+     * @param int $polls minute-long waits for all reruns together, within the job's time limit;
+     *     none requests one rerun and leaves its outcome to a later sweep
      */
     public static function retry(
         int $runId,
@@ -152,6 +165,10 @@ final class RunnerRetry
             )) {
                 break;
             }
+            if ($reran && $poll >= $polls) {
+                // A rerun nobody waits for could pass with no release continuing from it.
+                return "quality run {$runId} attempt {$attempt}: failure; no wait left for another rerun";
+            }
             $accepted = $rerun();
             if (!is_bool($accepted)) {
                 throw new \UnexpectedValueException('the rerun closure must return a bool');
@@ -163,6 +180,9 @@ final class RunnerRetry
                 return "quality run {$runId} attempt {$attempt}: already rerun elsewhere";
             }
             $reran = true;
+            if ($polls === 0) {
+                return "quality run {$runId}: attempt " . ($attempt + 1) . ' requested, left to a later sweep';
+            }
             // The polls are shared by every rerun, so the wait ends here, with a message, before
             // the job's own time limit cuts it short.
             while (true) {

@@ -135,8 +135,19 @@ return [
                 'run_attempt' => RunnerRetry::MAX_ATTEMPTS - 1,
             ]),
         ];
-        same([2, 11, 1], RunnerRetry::sweepCandidates($runs, $now));
+        // retryRun() is a pull request run unless told otherwise: rerun without a wait.
+        same(
+            [['id' => 2, 'wait' => false], ['id' => 11, 'wait' => false], ['id' => 1, 'wait' => false]],
+            RunnerRetry::sweepCandidates($runs, $now),
+        );
         same([], RunnerRetry::sweepCandidates([], $now));
+        // The main push run is waited for, after the others, however recent.
+        $main = retryRun(['id' => 12, 'updated_at' => $at($grace), 'event' => 'push']);
+        $branchPush = retryRun(['id' => 13, 'updated_at' => $at($grace), 'event' => 'push', 'head_branch' => 'topic']);
+        same(
+            [['id' => 13, 'wait' => false], ['id' => 1, 'wait' => false], ['id' => 12, 'wait' => true]],
+            RunnerRetry::sweepCandidates([$runs[0], $main, $branchPush], $now),
+        );
     },
     'a job that never got a runner is rerun' => static function (): void {
         same(true, RunnerRetry::shouldRerun(retryRun(), unassignedJobs(), RETRY_REPOSITORY, RETRY_SHA));
@@ -257,8 +268,16 @@ return [
             ['event' => 'push'],
             2,
         );
-        same([3, 0, 2], [$reruns, $releases, $sleeps], $outcome);
-        same('quality run 7: attempt 4 did not complete in time', $outcome);
+        // No rerun is requested once the wait is spent: nobody would continue a release from it.
+        same([2, 0, 2], [$reruns, $releases, $sleeps], $outcome);
+        same('quality run 7 attempt 3: failure; no wait left for another rerun', $outcome);
+    },
+    'a rerun without a wait is requested once and left to a later sweep' => static function (): void {
+        $failed = [['conclusion' => 'failure'], unassignedJobs()];
+        $passed = [['conclusion' => 'success'], passedJobs()];
+        [$outcome, $reruns, $releases, $sleeps] = retryScenario([$failed, $passed], ['event' => 'push'], 0);
+        same([1, 0, 0], [$reruns, $releases, $sleeps], $outcome);
+        same('quality run 7: attempt 2 requested, left to a later sweep', $outcome);
     },
     'a run already rerun elsewhere is left to that rerun' => static function (): void {
         // GitHub refuses the request when someone reran the run after it was inspected.
