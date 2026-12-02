@@ -13,8 +13,8 @@ use Closure;
  */
 final class RunnerRetry
 {
-    /** Attempts a run may reach through these reruns: the original and two retries. */
-    public const int MAX_ATTEMPTS = 3;
+    /** Attempts a run may reach through these reruns: the original and three retries. */
+    public const int MAX_ATTEMPTS = 4;
 
     /** The jobs that only summarize or continue from the others. */
     private const array FOLLOWERS = ['quality-gate', 'release-continuation'];

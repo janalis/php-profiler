@@ -184,15 +184,15 @@ return [
         [$outcome, $reruns, $releases, $sleeps] = retryScenario([$failed, $passed], ['event' => 'push']);
         same([1, 1, 1], [$reruns, $releases, $sleeps], $outcome);
         same('quality run 7 attempt 2: success; release continued', $outcome);
-        // A second missing runner gets the last attempt.
+        // A second missing runner gets another attempt.
         [$outcome, $reruns, $releases] = retryScenario([$failed, $failed, $passed], ['event' => 'push']);
         same([2, 1], [$reruns, $releases], $outcome);
     },
     'reruns stop at the last attempt and never release a failure' => static function (): void {
         $failed = [['conclusion' => 'failure'], unassignedJobs()];
-        [$outcome, $reruns, $releases] = retryScenario([$failed, $failed, $failed], ['event' => 'push']);
-        same([2, 0], [$reruns, $releases], $outcome);
-        same('quality run 7 attempt 3: failure', $outcome);
+        [$outcome, $reruns, $releases] = retryScenario([$failed, $failed, $failed, $failed], ['event' => 'push']);
+        same([3, 0], [$reruns, $releases], $outcome);
+        same('quality run 7 attempt 4: failure', $outcome);
     },
     'only a main push run is released by the retry' => static function (): void {
         $failed = [['conclusion' => 'failure'], unassignedJobs()];
