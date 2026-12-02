@@ -334,8 +334,9 @@ jobs:
   clang-c-coverage:
     needs: source-pin
     runs-on: ubuntu-24.04
-    # The job takes up to 3 minutes; a stall must not hold it for six hours.
-    timeout-minutes: 60
+    # The job takes up to 3 minutes; a stall must not hold it for six hours. Each of its two
+    # builds may retry for up to 45 minutes.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:

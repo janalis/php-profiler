@@ -1003,12 +1003,13 @@ static bool automatic_worker_keeps_interrupt(void) {
 }
 static void (*automatic_worker_saved_interrupt)(zend_execute_data *);
 /* A kept hook is wrapped so the result can tell its bailout from one the wrapper raised itself:
- * only a hook entered with the fatal error still pending counts. */
+ * only a hook entered with the fatal error still pending that does not return counts, since
+ * raising it leaves the hook by a bailout. */
 static bool automatic_worker_hook_raised;
 static void automatic_worker_watched_interrupt(zend_execute_data *execute_data) {
-    if (profiler_flags.pending_bailout)
-        automatic_worker_hook_raised = true;
+    automatic_worker_hook_raised = profiler_flags.pending_bailout;
     automatic_worker_saved_interrupt(execute_data);
+    automatic_worker_hook_raised = false;
 }
 static void automatic_worker_hold_interrupt(void) {
     automatic_worker_saved_interrupt = zend_interrupt_function;

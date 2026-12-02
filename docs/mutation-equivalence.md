@@ -901,3 +901,11 @@ kept interrupt hook. They now pass only when that hook was entered with the fata
 pending, the call bailed out, and no fatal error is left pending. A bailout the wrapper raised
 itself no longer satisfies them. No compile command, context or equivalent changed; dependency
 hashes renew.
+
+## 2026-12-02 The kept hook counts only a raise that leaves it
+
+No first-party C source changed. The bridge unit's wrapper around the kept interrupt hook for
+the Off `worker-materialize` and `worker-end` runs now clears its mark when the hook returns.
+A hook entered with the fatal error pending counts only if it leaves by the bailout that raises
+it. A hook that returns, leaving a later bailout to raise the error, no longer satisfies the
+check. No compile command, context or equivalent changed; dependency hashes renew.

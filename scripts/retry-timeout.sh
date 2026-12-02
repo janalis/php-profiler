@@ -14,10 +14,17 @@ shift 2
 marker=$(mktemp)
 command_pid=
 watchdog_pid=
-# Leaves nothing behind: the command's process group, children included, and the watchdog's.
+# On an interrupt, leaves nothing behind: the command's process group, children included, gets
+# TERM, then KILL if it outlives TERM by ten seconds; the watchdog's group gets TERM.
 stop() {
-  if [[ -n "$command_pid" ]]; then kill -TERM -- "-$command_pid" 2> /dev/null || true; fi
   if [[ -n "$watchdog_pid" ]]; then kill -TERM -- "-$watchdog_pid" 2> /dev/null || true; fi
+  if [[ -n "$command_pid" ]] && kill -TERM -- "-$command_pid" 2> /dev/null; then
+    for ((tenth = 0; tenth < 100; tenth++)); do
+      kill -0 -- "-$command_pid" 2> /dev/null || return 0
+      sleep 0.1
+    done
+    kill -KILL -- "-$command_pid" 2> /dev/null || true
+  fi
 }
 trap 'stop; rm -f "$marker"' EXIT
 trap 'exit 129' HUP
@@ -26,14 +33,18 @@ trap 'exit 143' TERM
 for ((attempt = 1; ; attempt++)); do
   : > "$marker"
   # Job control gives each background job its own process group, so a timeout reaches what the
-  # command started, such as docker's buildx plugin, and not only the command itself. It is off
-  # again before the jobs end, so bash prints no job status lines.
+  # command started, such as docker's buildx plugin, and not only the command itself. It is on
+  # only while each job starts, so bash prints no job status lines for a job that ends later.
+  # Without it a background job reads /dev/null; with it the job would read the caller's input,
+  # or stop on a terminal read, so the command is given /dev/null explicitly.
   set -m
-  "$@" &
+  "$@" < /dev/null &
   command_pid=$!
+  set +m
   # When time is up, the watchdog marks the attempt, sends TERM to the command's group and notes
   # whether anything was left to stop. It sends KILL if the group outlives TERM by a minute. Its
   # output goes nowhere, so a leftover sleep never holds the caller's pipes open.
+  set -m
   (
     sleep "$seconds"
     printf 'fired\n' > "$marker"
@@ -60,10 +71,11 @@ for ((attempt = 1; ; attempt++)); do
     kill -TERM -- "-$watchdog_pid" 2> /dev/null || true
     wait "$watchdog_pid" 2> /dev/null || true
   fi
-  kill -TERM -- "-$command_pid" 2> /dev/null || true
   command_pid=
   watchdog_pid=
-  # A command that succeeded or failed on its own as the time ran out was not stopped.
+  # A command that succeeded or failed on its own as the time ran out was not stopped. One that
+  # fails on its own in the instant before the watchdog's TERM, while bash has not yet reaped
+  # it, still counts as stopped: its status cannot tell a failure from a TERM it handled.
   if ((status == 0)) || ! grep -qx killed "$marker"; then
     exit "$status"
   fi

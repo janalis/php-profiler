@@ -892,6 +892,7 @@ if ((string) getenv('FRANKENPHP') !== '') {
         // The worker script's teardown after a fatal error belongs to no request's capture.
         function profiler_worker_teardown(): void {}
         register_shutdown_function(static function (): void {
+            file_put_contents(__DIR__ . '/../teardowns', ($_SERVER['REQUEST_URI'] ?? '') . "\n", FILE_APPEND);
             profiler_worker_teardown();
         });
         WorkerHandler::$handler = $handler;
@@ -909,7 +910,8 @@ if ((string) getenv('FRANKENPHP') !== '') {
         WORKER;
     /**
      * Sends (token, path) requests to one worker thread, the first after $delay seconds;
-     * returns the response IDs, the reports keyed by file name, and FrankenPHP's log.
+     * returns the response IDs, the reports keyed by file name, FrankenPHP's log and the request
+     * URI each run of the worker script's shutdown function saw.
      */
     $frankenWorker = static function (string $mode, array $requests, float $delay = 0) use (
         $frankenphp,
@@ -940,7 +942,8 @@ if ((string) getenv('FRANKENPHP') !== '') {
             array_keys($found),
         );
         check($between !== null && $between['termination_reason'] === 'request_shutdown', $between, $log);
-        return [$ids, $found, $log];
+        $teardowns = is_file("{$directory}/teardowns") ? file("{$directory}/teardowns", FILE_IGNORE_NEW_LINES) : [];
+        return [$ids, $found, $log, $teardowns];
     };
     $secret = 'franken-secret';
     $requests = [
@@ -984,13 +987,15 @@ if ((string) getenv('FRANKENPHP') !== '') {
         [$secret, '/'],
     ];
     // FrankenPHP 1.3 and 1.9 log no restart; the requests served after each fatal error show it.
-    [$ids, $found, $log] = $frankenWorker('trigger', $requests);
+    [$ids, $found, $log, $teardowns] = $frankenWorker('trigger', $requests);
     check(!in_array(null, $ids, true) && count(array_unique($ids)) === count($ids), $ids, $log);
     $names = array_map(static fn(string $identifier): string => "php-profile-{$identifier}.json", $ids);
     sort($names);
     $reportNames = array_keys($found);
     sort($reportNames);
     check($reportNames === $names, $reportNames, $ids);
+    // The shutdown function ran after each fatal error, so its absence below is meaningful.
+    check(count(array_keys($teardowns, '/fatal', true)) === 2, $teardowns);
     $tornDown = array_filter(
         $found,
         static fn(array $report): bool => isset($report['functions']['profiler_worker_teardown']),
