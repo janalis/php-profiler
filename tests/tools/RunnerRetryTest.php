@@ -200,15 +200,12 @@ return [
             },
         );
         same(2, $failures);
-        same(
-            [
-                '::warning::quality run 1: gh exited with status 1: gh: Not Found (HTTP 404)',
-                '::error::quality run 2: gh exited with status 1: gh: refused 100%25%0A(HTTP 403)',
-                '::error::quality run 3: gh exited with status 1: gh: Not Found (HTTP 404)',
-                'quality run 4: left to a later sweep, which waits for one run',
-            ],
-            $lines,
-        );
+        same([
+            '::warning::quality run 1: gh exited with status 1: gh: Not Found (HTTP 404)',
+            '::error::quality run 2: gh exited with status 1: gh: refused 100%25%0A(HTTP 403)',
+            '::error::quality run 3: gh exited with status 1: gh: Not Found (HTTP 404)',
+            'quality run 4: left to a later sweep, which waits for one run',
+        ], $lines);
     },
     'listed runs are split at line feeds alone' => static function (): void {
         // 😅 and ą end in byte 0x85, which an unanchored \R takes for a line break.
