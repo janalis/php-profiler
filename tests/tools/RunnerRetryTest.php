@@ -146,6 +146,64 @@ function passedJobs(): array
 }
 
 return [
+    'a sweep waits once, and only for a run it reran' => static function (): void {
+        // Run 1 needs no rerun, so the wait is still free for run 2, which is rerun and waited
+        // for; run 3 then finds the wait spent. Run 4 is rerun without a wait.
+        $calls = [];
+        $lines = [];
+        $failures = RunnerRetry::sweep(
+            [
+                ['id' => 4, 'wait' => false],
+                ['id' => 1, 'wait' => true],
+                ['id' => 2, 'wait' => true],
+                ['id' => 3, 'wait' => true],
+            ],
+            static function (int $runId, int $polls, bool &$reran) use (&$calls): string {
+                $calls[] = [$runId, $polls];
+                $reran = $runId !== 1;
+                return "run {$runId}";
+            },
+            static function (string $line) use (&$lines): void {
+                $lines[] = $line;
+            },
+        );
+        same(0, $failures);
+        same([[4, 0], [1, RunnerRetry::SWEEP_POLLS], [2, RunnerRetry::SWEEP_POLLS]], $calls);
+        same(['run 4', 'run 1', 'run 2', 'quality run 3: left to a later sweep, which waits for one run'], $lines);
+        $lines = [];
+        same(0, RunnerRetry::sweep([], static fn(): string => '', static function (string $line) use (&$lines): void {
+            $lines[] = $line;
+        }));
+        same(['no failed quality run to sweep'], $lines);
+    },
+    'a sweep fails on errors other than a run gone before its rerun' => static function (): void {
+        $lines = [];
+        $failures = RunnerRetry::sweep(
+            [['id' => 1, 'wait' => false], ['id' => 2, 'wait' => false], ['id' => 3, 'wait' => true]],
+            static function (int $runId, int $polls, bool &$reran): string {
+                // Run 1 is gone; run 2's rerun is refused; run 3 passes on a rerun whose release
+                // dispatch fails, and its wait still counts as spent.
+                $reran = $runId === 3;
+                throw new RuntimeException(match ($runId) {
+                    1 => 'gh exited with status 1: gh: Not Found (HTTP 404)',
+                    2 => "gh exited with status 1: gh: refused 100%\n(HTTP 403)",
+                    3 => 'gh exited with status 1: gh: Not Found (HTTP 404)',
+                });
+            },
+            static function (string $line) use (&$lines): void {
+                $lines[] = $line;
+            },
+        );
+        same(2, $failures);
+        same(
+            [
+                '::warning::quality run 1: gh exited with status 1: gh: Not Found (HTTP 404)',
+                '::error::quality run 2: gh exited with status 1: gh: refused 100%25%0A(HTTP 403)',
+                '::error::quality run 3: gh exited with status 1: gh: Not Found (HTTP 404)',
+            ],
+            $lines,
+        );
+    },
     'listed runs are split at line feeds alone' => static function (): void {
         // 😅 and ą end in byte 0x85, which an unanchored \R takes for a line break.
         $first = json_encode(['id' => 1, 'display_title' => 'fix 😅 ą'], JSON_UNESCAPED_UNICODE);
