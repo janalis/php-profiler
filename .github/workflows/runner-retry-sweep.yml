@@ -3,8 +3,8 @@ name: runner-retry-sweep
 # leaving a run whose jobs never got a runner failed with no rerun. This sweep hands such runs,
 # once runner-retry would long have rerun them, to the same retry; a run already rerun, or one
 # that failed for any other reason, is left alone. GitHub's scheduler is best effort and can skip
-# a cron for hours, so each new quality run also starts a sweep: any push or pull request
-# activity picks up earlier failures. Both events run this file from the default branch, so no
+# a cron for hours, so each new quality run also starts a sweep: any push or pull request on
+# the repository's own branches picks up earlier failures; a fork's pull request starts none. Both events run this file from the default branch, so no
 # pull request's code runs with the write token.
 on:
   schedule:
@@ -19,14 +19,13 @@ concurrency:
   cancel-in-progress: false
 jobs:
   sweep:
-    # A fork's pull request run starts no sweep: the repository's own activity is enough.
     if: >-
       github.event_name != 'workflow_run'
       || github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
-    # The reruns share 330 minutes of waiting (RunnerRetry::retry), so the job says why it stopped
-    # instead of being cut off.
-    timeout-minutes: 345
+    # A sweep waits 330 minutes at most, for one run (RunnerRetry::retry), so it says why it
+    # stopped instead of being cut off; the rest of GitHub's six hours covers the API calls.
+    timeout-minutes: 360
     permissions:
       actions: write
       contents: read

@@ -43,7 +43,7 @@ $branchHead = static function (string $branch) use ($repository): ?string {
     ]);
     return $result['status'] === 0 ? trim($result['stdout']) : null;
 };
-$retry = static fn(int $runId, int $polls = 330): string => RunnerRetry::retry(
+$retry = static fn(int $runId, int $polls, bool &$reran): string => RunnerRetry::retry(
     $runId,
     $repository,
     $get,
@@ -74,9 +74,11 @@ $retry = static fn(int $runId, int $polls = 330): string => RunnerRetry::retry(
     ]),
     static fn(int $seconds) => sleep($seconds),
     $polls,
+    $reran,
 );
 if (!$sweep) {
-    echo $retry((int) $positionals[1]), "\n";
+    $reran = false;
+    echo $retry((int) $positionals[1], 330, $reran), "\n";
     exit(0);
 }
 // Failed quality runs whose completion may never have started the retry job, every page of them.
@@ -90,20 +92,37 @@ $listed = Process::output([
     "repos/{$repository}/actions/workflows/ci.yml/runs?status=failure&per_page=100&created=%3E%3D"
         . gmdate('Y-m-d\TH:i:s\Z', time() - (2 * RunnerRetry::SWEEP_WINDOW_SECONDS)),
 ]);
-$candidates = RunnerRetry::sweepCandidates(RunnerRetry::listedRuns($listed), time());
+['runs' => $runs, 'skipped' => $skipped] = RunnerRetry::listedRuns($listed);
+if ($skipped > 0) {
+    echo "::warning::{$skipped} listed line(s) held no run and were skipped\n";
+}
+$candidates = RunnerRetry::sweepCandidates($runs, time());
 if ($candidates === []) {
     echo "no failed quality run to sweep\n";
 }
-// A run that cannot be handled, such as one deleted since the listing, does not stop the others,
-// and it is a warning, not a failed sweep: every later sweep would meet it again. At most one
-// run is waited for, so the waits stay within the job's time limit.
+// A run deleted since the listing is a warning and does not stop the others; any other error
+// fails the sweep at the end, so that a refused rerun or a lost release is seen. One run at most
+// is waited for, so the waits stay within the job's time limit; a second main run is left to a
+// later sweep rather than rerun with nobody to continue its release.
 $waited = false;
+$failures = 0;
 foreach ($candidates as ['id' => $runId, 'wait' => $wait]) {
-    $wait = $wait && !$waited;
-    $waited = $waited || $wait;
-    try {
-        echo $retry($runId, $wait ? 330 : 0), "\n";
-    } catch (Throwable $error) {
-        echo '::warning::quality run ', $runId, ': ', str_replace(["\r", "\n"], ' ', $error->getMessage()), "\n";
+    if ($wait && $waited) {
+        echo "quality run {$runId}: left to a later sweep, which waits for one run\n";
+        continue;
     }
+    $reran = false;
+    try {
+        echo $retry($runId, $wait ? 330 : 0, $reran), "\n";
+    } catch (Throwable $error) {
+        $message = RunnerRetry::annotation("quality run {$runId}: {$error->getMessage()}");
+        if (!$reran && RunnerRetry::runGone($error->getMessage())) {
+            echo "::warning::{$message}\n";
+        } else {
+            echo "::error::{$message}\n";
+            $failures++;
+        }
+    }
+    $waited = $waited || $wait && $reran;
 }
+exit($failures === 0 ? 0 : 1);

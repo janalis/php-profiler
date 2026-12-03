@@ -111,25 +111,46 @@ final class RunnerRetry
     }
 
     /**
-     * The runs in `gh api --paginate --jq '.workflow_runs[]'` output: one JSON object a line.
-     * Only a line feed ends a line: JSON escapes it inside strings, while a run's title may hold
-     * any other byte that some line-break patterns match, such as 0x85 within UTF-8 characters.
+     * The runs in `gh api --paginate --jq '.workflow_runs[]'` output: one JSON object a line,
+     * and how many lines held none. Only a line feed ends a line: JSON escapes it inside
+     * strings, while a run's title may hold any other byte that some line-break patterns match,
+     * such as 0x85 within UTF-8 characters. A line that is not a JSON object is skipped and
+     * counted, so that one bad line cannot stop every sweep while it stays listed.
      *
-     * @return list<array<string, mixed>>
+     * @return array{runs: list<array<string, mixed>>, skipped: int}
      */
     public static function listedRuns(string $output): array
     {
         $runs = [];
+        $skipped = 0;
         foreach (explode("\n", $output) as $line) {
             if (trim($line) === '') {
                 continue;
             }
-            $run = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
-            if (is_array($run)) {
+            $run = json_decode($line, true);
+            if (is_array($run) && !array_is_list($run)) {
                 $runs[] = $run;
+            } else {
+                $skipped++;
             }
         }
-        return $runs;
+        return ['runs' => $runs, 'skipped' => $skipped];
+    }
+
+    /**
+     * Whether a sweep's error for one run only says that the run is gone, deleted since it was
+     * listed: gh reports the API's 404 or 410. Any other error, such as a refused rerun or a
+     * failed release dispatch, fails the sweep, so that it is seen.
+     */
+    public static function runGone(string $message): bool
+    {
+        return (bool) preg_match('/\(HTTP 4(?:04|10)\)/', $message);
+    }
+
+    /** A GitHub workflow command's message, with the characters the runner decodes escaped. */
+    public static function annotation(string $message): string
+    {
+        return str_replace(['%', "\r", "\n"], ['%25', '%0D', '%0A'], $message);
     }
 
     /**
@@ -156,6 +177,7 @@ final class RunnerRetry
      * @param Closure(int): void $sleep waits that many seconds
      * @param int $polls minute-long waits for all reruns together, within the job's time limit;
      *     none requests one rerun and leaves its outcome to a later sweep
+     * @param bool $reran set to whether a rerun was requested, even when an error follows
      */
     public static function retry(
         int $runId,
@@ -166,6 +188,7 @@ final class RunnerRetry
         Closure $continueRelease,
         Closure $sleep,
         int $polls = 330,
+        bool &$reran = false,
     ): string {
         $reran = false;
         $poll = 0;
