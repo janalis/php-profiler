@@ -113,6 +113,16 @@ function passedJobs(): array
 }
 
 return [
+    'listed runs are split at line feeds alone' => static function (): void {
+        // 😅 and ą end in byte 0x85, which an unanchored \\R takes for a line break.
+        $first = json_encode(['id' => 1, 'display_title' => 'fix 😅 ą'], JSON_UNESCAPED_UNICODE);
+        $second = json_encode(['id' => 2, 'display_title' => "line\nbreak"]);
+        same([
+            ['id' => 1, 'display_title' => 'fix 😅 ą'],
+            ['id' => 2, 'display_title' => "line\nbreak"],
+        ], RunnerRetry::listedRuns("{$first}\n{$second}\n"));
+        same([], RunnerRetry::listedRuns(''));
+    },
     'a sweep takes failed runs past the grace, newest first' => static function (): void {
         $now = 1_800_000_000;
         $at = static fn(int $ago): string => gmdate('Y-m-d\TH:i:s\Z', $now - $ago);

@@ -111,6 +111,28 @@ final class RunnerRetry
     }
 
     /**
+     * The runs in `gh api --paginate --jq '.workflow_runs[]'` output: one JSON object a line.
+     * Only a line feed ends a line: JSON escapes it inside strings, while a run's title may hold
+     * any other byte that some line-break patterns match, such as 0x85 within UTF-8 characters.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function listedRuns(string $output): array
+    {
+        $runs = [];
+        foreach (explode("\n", $output) as $line) {
+            if (trim($line) === '') {
+                continue;
+            }
+            $run = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
+            if (is_array($run)) {
+                $runs[] = $run;
+            }
+        }
+        return $runs;
+    }
+
+    /**
      * Whether `gh api`'s output for a refused rerun request says the run is already running:
      * someone reran it after it was inspected. gh prints the API message and its status.
      */
