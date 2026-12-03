@@ -5,7 +5,7 @@ name: runner-retry-sweep
 # that failed for any other reason, is left alone.
 on:
   schedule:
-    - cron: '23,53 * * * *'
+    - cron: '7,37 * * * *'
   workflow_dispatch:
 permissions: {}
 concurrency:
