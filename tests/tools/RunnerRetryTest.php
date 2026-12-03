@@ -102,39 +102,6 @@ function retryScenario(
     return [$outcome, $state['reruns'], $state['releases'], $state['sleeps']];
 }
 
-/**
- * Runs RunnerRetry::retry() as a main push run whose release dispatch fails, through attempts
- * that follow one another on each rerun, and sets $reran as retry() reports it.
- */
-function retryScenarioReran(array $attempts, bool &$reran): string
-{
-    $attempt = 0;
-    $get = static function (string $path) use (&$attempt, $attempts): array {
-        [$changes, $jobs] = $attempts[$attempt];
-        $number = $attempt + 1;
-        if ($path === 'actions/runs/7') {
-            return retryRun([...$changes, 'run_attempt' => $number, 'event' => 'push']);
-        }
-        return ['jobs' => array_map(static fn(array $job): array => [...$job, 'run_attempt' => $number], $jobs)];
-    };
-    return RunnerRetry::retry(
-        7,
-        RETRY_REPOSITORY,
-        $get,
-        static fn(string $branch): ?string => RETRY_SHA,
-        static function () use (&$attempt): bool {
-            $attempt++;
-            return true;
-        },
-        static function (): void {
-            throw new RuntimeException('dispatch refused');
-        },
-        static function (int $seconds): void {},
-        RunnerRetry::RETRY_POLLS,
-        $reran,
-    );
-}
-
 /** Jobs where every job passed. */
 function passedJobs(): array
 {
@@ -146,66 +113,76 @@ function passedJobs(): array
 }
 
 return [
-    'a sweep waits once, and only for a run it reran' => static function (): void {
-        // Run 1 needs no rerun, so the wait is still free for run 2, which is rerun and waited
-        // for; run 3 then finds the wait spent. Run 4 is rerun without a wait.
-        $calls = [];
-        $lines = [];
-        $failures = RunnerRetry::sweep(
-            [
-                ['id' => 4, 'wait' => false],
-                ['id' => 1, 'wait' => true],
-                ['id' => 2, 'wait' => true],
-                ['id' => 3, 'wait' => true],
-            ],
-            static function (int $runId, int $polls, bool &$reran) use (&$calls): string {
-                $calls[] = [$runId, $polls];
-                $reran = $runId !== 1;
-                return "run {$runId}";
-            },
-            static function (string $line) use (&$lines): void {
-                $lines[] = $line;
-            },
-        );
-        same(0, $failures);
-        same([[4, 0], [1, RunnerRetry::SWEEP_POLLS], [2, RunnerRetry::SWEEP_POLLS]], $calls);
-        same(['run 4', 'run 1', 'run 2', 'quality run 3: left to a later sweep, which waits for one run'], $lines);
-        $lines = [];
-        same(0, RunnerRetry::sweep([], static fn(): string => '', static function (string $line) use (&$lines): void {
-            $lines[] = $line;
-        }));
-        same(['no failed quality run to sweep'], $lines);
-    },
-    'a sweep fails on errors other than a run gone before its rerun' => static function (): void {
-        $lines = [];
-        $failures = RunnerRetry::sweep(
-            [
-                ['id' => 1, 'wait' => false],
-                ['id' => 2, 'wait' => false],
-                ['id' => 3, 'wait' => true],
-                ['id' => 4, 'wait' => true],
-            ],
-            static function (int $runId, int $polls, bool &$reran): string {
-                // Run 1 is gone; run 2's rerun is refused; run 3 passes on a rerun whose release
-                // dispatch fails, and its wait still counts as spent.
-                $reran = $runId === 3;
-                throw new RuntimeException(match ($runId) {
-                    1 => 'gh exited with status 1: gh: Not Found (HTTP 404)',
-                    2 => "gh exited with status 1: gh: refused 100%\n(HTTP 403)",
-                    3 => 'gh exited with status 1: gh: Not Found (HTTP 404)',
-                });
-            },
-            static function (string $line) use (&$lines): void {
-                $lines[] = $line;
-            },
-        );
-        same(2, $failures);
-        same([
-            '::warning::quality run 1: gh exited with status 1: gh: Not Found (HTTP 404)',
-            '::error::quality run 2: gh exited with status 1: gh: refused 100%25%0A(HTTP 403)',
-            '::error::quality run 3: gh exited with status 1: gh: Not Found (HTTP 404)',
-            'quality run 4: left to a later sweep, which waits for one run',
-        ], $lines);
+    'a sweep dispatches the retry job only for runs to rerun, and fails after them on an error' =>
+        static function (): void {
+            $lines = [];
+            $dispatched = [];
+            $failures = RunnerRetry::sweep(
+                [5, 4, 3, 2, 1],
+                static function (int $runId): bool {
+                    // Run 4 failed for another reason; run 5 is gone; run 3's inspection fails.
+                    return match ($runId) {
+                        5 => throw new RuntimeException('gh exited with status 1: gh: Not Found (HTTP 404)'),
+                        3 => throw new RuntimeException('gh exited with status 1: gh: Server Error (HTTP 502)'),
+                        4 => false,
+                        default => true,
+                    };
+                },
+                static function (int $runId) use (&$dispatched): void {
+                    $dispatched[] = $runId;
+                    if ($runId === 2) {
+                        throw new RuntimeException("gh exited with status 1: gh: refused 100%\n(HTTP 403)");
+                    }
+                },
+                static function (string $line) use (&$lines): void {
+                    $lines[] = $line;
+                },
+            );
+            same(2, $failures);
+            same([2, 1], $dispatched);
+            same([
+                '::warning::quality run 5: gh exited with status 1: gh: Not Found (HTTP 404)',
+                'quality run 4: no rerun',
+                '::error::quality run 3: gh exited with status 1: gh: Server Error (HTTP 502)',
+                '::error::quality run 2: gh exited with status 1: gh: refused 100%25%0A(HTTP 403)',
+                'quality run 1: handed to runner-retry',
+            ], $lines);
+            $lines = [];
+            same(0, RunnerRetry::sweep(
+                [],
+                static fn(int $runId): bool => true,
+                static function (int $runId): void {},
+                static function (string $line) use (&$lines): void {
+                    $lines[] = $line;
+                },
+            ));
+            same(['no failed quality run to sweep'], $lines);
+        },
+    'a sweep inspects a run as its retry job would' => static function (): void {
+        $get = static fn(array $run, mixed $jobs): Closure => static function (string $path) use ($run, $jobs): mixed {
+            if ($path === 'actions/runs/7') {
+                return $run;
+            }
+            same('actions/runs/7/attempts/1/jobs?per_page=100', $path);
+            return $jobs;
+        };
+        $head = static fn(string $branch): ?string => RETRY_SHA;
+        $run = retryRun(['run_attempt' => 1]);
+        $unassigned = ['jobs' => array_map(static fn(array $job): array => [
+            ...$job,
+            'run_attempt' => 1,
+        ], unassignedJobs())];
+        same(true, RunnerRetry::needsRerun(7, RETRY_REPOSITORY, $get($run, $unassigned), $head));
+        $failed = $unassigned;
+        $failed['jobs'][1] = [
+            ...$failed['jobs'][1],
+            'runner_name' => 'runner',
+            'steps' => [['name' => 'test']],
+            'conclusion' => 'failure',
+        ];
+        same(false, RunnerRetry::needsRerun(7, RETRY_REPOSITORY, $get($run, $failed), $head));
+        same(false, RunnerRetry::needsRerun(7, RETRY_REPOSITORY, $get($run, ['message' => 'x']), $head));
+        same(false, RunnerRetry::needsRerun(7, RETRY_REPOSITORY, $get(['id' => 7], $unassigned), $head));
     },
     'listed runs are split at line feeds alone' => static function (): void {
         // 😅 and ą end in byte 0x85, which an unanchored \R takes for a line break.
@@ -227,28 +204,11 @@ return [
     },
     'only a run gone since the listing is a warning in a sweep' => static function (): void {
         same(true, RunnerRetry::runGone('gh exited with status 1: gh: Not Found (HTTP 404)'));
-        same(true, RunnerRetry::runGone('gh exited with status 1: gh: Gone (HTTP 410)'));
+        same(true, RunnerRetry::runGone('gh: Gone (HTTP 410)'));
         foreach (['HTTP 403', 'HTTP 400', 'HTTP 422', 'HTTP 502', 'HTTP 4040'] as $status) {
             same(false, RunnerRetry::runGone("gh exited with status 1: gh: refused ({$status})"), $status);
         }
         same('a%250%0Ab%0Dc', RunnerRetry::annotation("a%0\nb\rc"));
-    },
-    'a rerun is reported to the caller even when an error follows it' => static function (): void {
-        // The rerun passes and the release dispatch then fails: the caller learns of the rerun.
-        $reran = false;
-        $failed = [['conclusion' => 'failure'], unassignedJobs()];
-        $passed = [['conclusion' => 'success'], passedJobs()];
-        $error = null;
-        try {
-            retryScenarioReran([$failed, $passed], $reran);
-        } catch (RuntimeException $caught) {
-            $error = $caught->getMessage();
-        }
-        same(['dispatch refused', true], [$error, $reran]);
-        // A run that needs no rerun reports none.
-        $reran = true;
-        retryScenarioReran([$passed], $reran);
-        same(false, $reran);
     },
     'a sweep takes failed runs past the grace, newest first' => static function (): void {
         $now = 1_800_000_000;
@@ -272,19 +232,8 @@ return [
                 'run_attempt' => RunnerRetry::MAX_ATTEMPTS - 1,
             ]),
         ];
-        // retryRun() is a pull request run unless told otherwise: rerun without a wait.
-        same(
-            [['id' => 2, 'wait' => false], ['id' => 11, 'wait' => false], ['id' => 1, 'wait' => false]],
-            RunnerRetry::sweepCandidates($runs, $now),
-        );
+        same([2, 11, 1], RunnerRetry::sweepCandidates($runs, $now));
         same([], RunnerRetry::sweepCandidates([], $now));
-        // The main push run is waited for, after the others, however recent.
-        $main = retryRun(['id' => 12, 'updated_at' => $at($grace), 'event' => 'push']);
-        $branchPush = retryRun(['id' => 13, 'updated_at' => $at($grace), 'event' => 'push', 'head_branch' => 'topic']);
-        same(
-            [['id' => 13, 'wait' => false], ['id' => 1, 'wait' => false], ['id' => 12, 'wait' => true]],
-            RunnerRetry::sweepCandidates([$runs[0], $main, $branchPush], $now),
-        );
     },
     'a job that never got a runner is rerun' => static function (): void {
         same(true, RunnerRetry::shouldRerun(retryRun(), unassignedJobs(), RETRY_REPOSITORY, RETRY_SHA));
@@ -408,13 +357,6 @@ return [
         // No rerun is requested once the wait is spent: nobody would continue a release from it.
         same([2, 0, 2], [$reruns, $releases, $sleeps], $outcome);
         same('quality run 7 attempt 3: failure; no wait left for another rerun', $outcome);
-    },
-    'a rerun without a wait is requested once and left to a later sweep' => static function (): void {
-        $failed = [['conclusion' => 'failure'], unassignedJobs()];
-        $passed = [['conclusion' => 'success'], passedJobs()];
-        [$outcome, $reruns, $releases, $sleeps] = retryScenario([$failed, $passed], ['event' => 'push'], 0);
-        same([1, 0, 0], [$reruns, $releases, $sleeps], $outcome);
-        same('quality run 7: attempt 2 requested, left to a later sweep', $outcome);
     },
     'a run already rerun elsewhere is left to that rerun' => static function (): void {
         // GitHub refuses the request when someone reran the run after it was inspected.
