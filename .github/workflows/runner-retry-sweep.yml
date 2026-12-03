@@ -2,10 +2,16 @@ name: runner-retry-sweep
 # GitHub can drop the completion event that starts runner-retry, as during an Actions incident,
 # leaving a run whose jobs never got a runner failed with no rerun. This sweep hands such runs,
 # once runner-retry would long have rerun them, to the same retry; a run already rerun, or one
-# that failed for any other reason, is left alone.
+# that failed for any other reason, is left alone. GitHub's scheduler is best effort and can skip
+# a cron for hours, so each new quality run also starts a sweep: any push or pull request
+# activity picks up earlier failures. Both events run this file from the default branch, so no
+# pull request's code runs with the write token.
 on:
   schedule:
     - cron: '7,37 * * * *'
+  workflow_run:
+    workflows: [quality]
+    types: [requested]
   workflow_dispatch:
 permissions: {}
 concurrency:
