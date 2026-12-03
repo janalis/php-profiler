@@ -102,6 +102,39 @@ function retryScenario(
     return [$outcome, $state['reruns'], $state['releases'], $state['sleeps']];
 }
 
+/**
+ * Runs RunnerRetry::retry() as a main push run whose release dispatch fails, through attempts
+ * that follow one another on each rerun, and sets $reran as retry() reports it.
+ */
+function retryScenarioReran(array $attempts, bool &$reran): string
+{
+    $attempt = 0;
+    $get = static function (string $path) use (&$attempt, $attempts): array {
+        [$changes, $jobs] = $attempts[$attempt];
+        $number = $attempt + 1;
+        if ($path === 'actions/runs/7') {
+            return retryRun([...$changes, 'run_attempt' => $number, 'event' => 'push']);
+        }
+        return ['jobs' => array_map(static fn(array $job): array => [...$job, 'run_attempt' => $number], $jobs)];
+    };
+    return RunnerRetry::retry(
+        7,
+        RETRY_REPOSITORY,
+        $get,
+        static fn(string $branch): ?string => RETRY_SHA,
+        static function () use (&$attempt): bool {
+            $attempt++;
+            return true;
+        },
+        static function (): void {
+            throw new RuntimeException('dispatch refused');
+        },
+        static function (int $seconds): void {},
+        330,
+        $reran,
+    );
+}
+
 /** Jobs where every job passed. */
 function passedJobs(): array
 {
@@ -114,14 +147,47 @@ function passedJobs(): array
 
 return [
     'listed runs are split at line feeds alone' => static function (): void {
-        // 😅 and ą end in byte 0x85, which an unanchored \\R takes for a line break.
+        // 😅 and ą end in byte 0x85, which an unanchored \R takes for a line break.
         $first = json_encode(['id' => 1, 'display_title' => 'fix 😅 ą'], JSON_UNESCAPED_UNICODE);
         $second = json_encode(['id' => 2, 'display_title' => "line\nbreak"]);
         same([
-            ['id' => 1, 'display_title' => 'fix 😅 ą'],
-            ['id' => 2, 'display_title' => "line\nbreak"],
+            'runs' => [
+                ['id' => 1, 'display_title' => 'fix 😅 ą'],
+                ['id' => 2, 'display_title' => "line\nbreak"],
+            ],
+            'skipped' => 0,
         ], RunnerRetry::listedRuns("{$first}\n{$second}\n"));
-        same([], RunnerRetry::listedRuns(''));
+        same(['runs' => [], 'skipped' => 0], RunnerRetry::listedRuns(''));
+        // A line that is not a run is counted and skipped; the other runs are kept.
+        same([
+            'runs' => [['id' => 1, 'display_title' => 'fix 😅 ą']],
+            'skipped' => 3,
+        ], RunnerRetry::listedRuns("{\"id\": 2, \"display_ti\n{$first}\n[1]\n\xff\n"));
+    },
+    'only a run gone since the listing is a warning in a sweep' => static function (): void {
+        same(true, RunnerRetry::runGone('gh exited with status 1: gh: Not Found (HTTP 404)'));
+        same(true, RunnerRetry::runGone('gh exited with status 1: gh: Gone (HTTP 410)'));
+        foreach (['HTTP 403', 'HTTP 400', 'HTTP 422', 'HTTP 502', 'HTTP 4040'] as $status) {
+            same(false, RunnerRetry::runGone("gh exited with status 1: gh: refused ({$status})"), $status);
+        }
+        same('a%250%0Ab%0Dc', RunnerRetry::annotation("a%0\nb\rc"));
+    },
+    'a rerun is reported to the caller even when an error follows it' => static function (): void {
+        // The rerun passes and the release dispatch then fails: the caller learns of the rerun.
+        $reran = false;
+        $failed = [['conclusion' => 'failure'], unassignedJobs()];
+        $passed = [['conclusion' => 'success'], passedJobs()];
+        $error = null;
+        try {
+            retryScenarioReran([$failed, $passed], $reran);
+        } catch (RuntimeException $caught) {
+            $error = $caught->getMessage();
+        }
+        same(['dispatch refused', true], [$error, $reran]);
+        // A run that needs no rerun reports none.
+        $reran = true;
+        retryScenarioReran([$passed], $reran);
+        same(false, $reran);
     },
     'a sweep takes failed runs past the grace, newest first' => static function (): void {
         $now = 1_800_000_000;
