@@ -110,14 +110,17 @@ final class RunnerRetry
     }
 
     /**
-     * Dispatches the retry job for each candidate and returns how many dispatches failed; a
-     * failure does not stop the others, and fails the sweep after them, so that it is seen.
+     * Dispatches the retry job for each candidate that shouldRerun() holds for, so that a run
+     * that failed for any other reason starts no job, and returns how many failed. A run deleted
+     * since the listing is a warning; any other error, such as a refused dispatch, does not stop
+     * the others and fails the sweep after them, so that it is seen.
      *
      * @param list<int> $candidates as sweepCandidates() gives them
+     * @param Closure(int): bool $needsRerun whether shouldRerun() holds for that run's last attempt
      * @param Closure(int): void $dispatch starts runner-retry for that quality run
      * @param Closure(string): void $print writes one line of the sweep's log
      */
-    public static function sweep(array $candidates, Closure $dispatch, Closure $print): int
+    public static function sweep(array $candidates, Closure $needsRerun, Closure $dispatch, Closure $print): int
     {
         if ($candidates === []) {
             $print('no failed quality run to sweep');
@@ -125,14 +128,53 @@ final class RunnerRetry
         $failures = 0;
         foreach ($candidates as $runId) {
             try {
+                if (!$needsRerun($runId)) {
+                    $print("quality run {$runId}: no rerun");
+                    continue;
+                }
                 $dispatch($runId);
                 $print("quality run {$runId}: handed to runner-retry");
             } catch (\Throwable $error) {
-                $print('::error::' . self::annotation("quality run {$runId}: {$error->getMessage()}"));
-                $failures++;
+                $message = self::annotation("quality run {$runId}: {$error->getMessage()}");
+                if (self::runGone($error->getMessage())) {
+                    $print("::warning::{$message}");
+                } else {
+                    $print("::error::{$message}");
+                    $failures++;
+                }
             }
         }
         return $failures;
+    }
+
+    /**
+     * Whether shouldRerun() holds for run $runId's last attempt, as retry() inspects it.
+     *
+     * @param Closure(string): mixed $get GETs a repository API path
+     * @param Closure(string): ?string $branchHead the branch's current head, null when gone
+     */
+    public static function needsRerun(int $runId, string $repository, Closure $get, Closure $branchHead): bool
+    {
+        $run = $get("actions/runs/{$runId}");
+        $attempt = is_array($run) ? $run['run_attempt'] ?? null : null;
+        if (!is_int($attempt)) {
+            return false;
+        }
+        $jobs = $get("actions/runs/{$runId}/attempts/{$attempt}/jobs?per_page=100");
+        return (
+            is_array($jobs)
+            && is_array($jobs['jobs'] ?? null)
+            && self::shouldRerun($run, $jobs['jobs'], $repository, $branchHead((string) ($run['head_branch'] ?? '')))
+        );
+    }
+
+    /**
+     * Whether an error only says that the run is gone, deleted since it was listed: gh reports
+     * the API's 404 or 410.
+     */
+    public static function runGone(string $message): bool
+    {
+        return (bool) preg_match('/\(HTTP 4(?:04|10)\)/', $message);
     }
 
     /**

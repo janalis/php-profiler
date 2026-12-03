@@ -19,7 +19,7 @@ $sweep = isset($options['sweep']);
 if (
     count($positionals) !== ($sweep ? 1 : 2)
     || !preg_match('/\A[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\z/D', $positionals[0])
-    || !$sweep && !preg_match('/\A\d+\z/D', $positionals[1])
+    || !$sweep && !preg_match('/\A[1-9]\d*\z/D', $positionals[1])
 ) {
     Arguments::fail('expected a repository and one quality run id, or a repository and --sweep', $usage);
 }
@@ -45,46 +45,50 @@ $branchHead = static function (string $branch) use ($repository): ?string {
 };
 if (!$sweep) {
     $runId = (int) $positionals[1];
-    echo
-        RunnerRetry::retry(
-            $runId,
-            $repository,
-            $get,
-            $branchHead,
-            static function () use ($repository, $runId): bool {
-                $command = [
-                    'gh',
-                    'api',
-                    '--method',
-                    'POST',
-                    "repos/{$repository}/actions/runs/{$runId}/rerun-failed-jobs",
-                ];
-                $result = Process::run($command);
-                if ($result['status'] === 0) {
-                    return true;
-                }
-                // Someone reran the run after it was inspected: GitHub refuses a second rerun.
-                if (RunnerRetry::alreadyRunning($result['stdout'] . $result['stderr'])) {
-                    return false;
-                }
-                throw new ProcessFailedStatus($command, $result['status'] ?? -1, $result['stderr']);
-            },
-            static fn() => Process::check([
+    // A run deleted since a sweep inspected it, before this job ran, is nothing to retry.
+    $gone = Process::run(['gh', 'api', "repos/{$repository}/actions/runs/{$runId}", '--jq', '.id']);
+    if ($gone['status'] !== 0 && RunnerRetry::runGone($gone['stderr'])) {
+        echo '::warning::', RunnerRetry::annotation("quality run {$runId}: " . trim($gone['stderr'])), "\n";
+        exit(0);
+    }
+    $outcome = RunnerRetry::retry(
+        $runId,
+        $repository,
+        $get,
+        $branchHead,
+        static function () use ($repository, $runId): bool {
+            $command = [
                 'gh',
-                'workflow',
-                'run',
-                'release.yml',
-                '--repo',
-                $repository,
-                '--ref',
-                'main',
-                '-f',
-                "quality_run_id={$runId}",
-            ]),
-            static fn(int $seconds) => sleep($seconds),
-        ),
-        "\n"
-    ;
+                'api',
+                '--method',
+                'POST',
+                "repos/{$repository}/actions/runs/{$runId}/rerun-failed-jobs",
+            ];
+            $result = Process::run($command);
+            if ($result['status'] === 0) {
+                return true;
+            }
+            // Someone reran the run after it was inspected: GitHub refuses a second rerun.
+            if (RunnerRetry::alreadyRunning($result['stdout'] . $result['stderr'])) {
+                return false;
+            }
+            throw new ProcessFailedStatus($command, $result['status'] ?? -1, $result['stderr']);
+        },
+        static fn() => Process::check([
+            'gh',
+            'workflow',
+            'run',
+            'release.yml',
+            '--repo',
+            $repository,
+            '--ref',
+            'main',
+            '-f',
+            "quality_run_id={$runId}",
+        ]),
+        static fn(int $seconds) => sleep($seconds),
+    );
+    echo $outcome, "\n";
     exit(0);
 }
 // Failed quality runs whose completion may never have started the retry job, every page of them.
@@ -111,6 +115,7 @@ if ($runs === [] && $skipped > 0) {
 }
 $failures = RunnerRetry::sweep(
     RunnerRetry::sweepCandidates($runs, time()),
+    static fn(int $runId): bool => RunnerRetry::needsRerun($runId, $repository, $get, $branchHead),
     // A dispatch by the default token still starts the workflow, unlike its other events.
     static fn(int $runId) => Process::check([
         'gh',
