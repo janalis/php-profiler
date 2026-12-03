@@ -70,22 +70,21 @@ final class RunnerRetry
     public const int SWEEP_GRACE_SECONDS = 15 * 60;
 
     /**
-     * How far back a sweep looks: older failures are left alone. It outlasts a sweep that spends
-     * the whole wait on a main run, holding back the sweeps after it.
+     * How far back a sweep looks: older failures are left alone, as a person will have seen
+     * them by then.
      */
     public const int SWEEP_WINDOW_SECONDS = 12 * 3600;
 
     /**
-     * The failed quality runs a scheduled sweep should hand to retry(), newest first, and
-     * whether to wait for their reruns. GitHub can drop the completion event that starts the
-     * retry job, as during an Actions incident; the sweep picks up such runs once the event's job
-     * would long have rerun them. A run already rerun is no longer a completed failure, and
-     * retry() itself decides whether to rerun. Only a main push run is waited for, so that the
-     * release continues when it passes; it comes last, after the runs rerun without a wait. Any
-     * other run's rerun, when it fails again, is left to a later sweep.
+     * The failed quality runs a sweep should hand to runner-retry, newest first. GitHub can drop
+     * the completion event that starts the retry job, as during an Actions incident; the sweep
+     * picks up such runs once the event's job would long have rerun them, and dispatches the
+     * retry job for each, which waits for its reruns in its own concurrency group, so that one
+     * long wait never holds back the others. A run already rerun is no longer a completed
+     * failure, and retry() itself decides whether to rerun.
      *
      * @param list<array<string, mixed>> $runs workflow runs, as the REST API lists them
-     * @return list<array{id: int, wait: bool}>
+     * @return list<int>
      */
     public static function sweepCandidates(array $runs, int $now): array
     {
@@ -104,61 +103,34 @@ final class RunnerRetry
             ) {
                 continue;
             }
-            $wait = ($run['event'] ?? null) === 'push' && ($run['head_branch'] ?? null) === 'main';
-            $candidates[] = ['id' => $run['id'], 'wait' => $wait, 'updated' => $updated];
+            $candidates[$run['id']] = $updated;
         }
-        usort(
-            $candidates,
-            static fn(array $left, array $right): int => (
-                [$left['wait'], $right['updated']] <=> [$right['wait'], $left['updated']]
-            ),
-        );
-        return array_map(static fn(array $run): array => ['id' => $run['id'], 'wait' => $run['wait']], $candidates);
+        arsort($candidates);
+        return array_keys($candidates);
     }
 
     /**
-     * How many minute-long polls a sweep's one wait may take: the job's 360 minutes leave an
-     * hour for the API calls of the polls and of the runs handled before it.
-     */
-    public const int SWEEP_POLLS = 300;
-
-    /**
-     * Hands each candidate to $retry and returns how many failed. A run deleted since the
-     * listing is a warning and does not stop the others; any other error counts, so that a
-     * refused rerun or a lost release is seen. One run at most is waited for, and only once it
-     * was rerun, so the waits stay within the job's time limit; a second run to wait for is left
-     * to a later sweep rather than rerun with nobody to continue its release.
+     * Dispatches the retry job for each candidate and returns how many dispatches failed; a
+     * failure does not stop the others, and fails the sweep after them, so that it is seen.
      *
-     * @param list<array{id: int, wait: bool}> $candidates as sweepCandidates() gives them
-     * @param Closure(int, int, bool &$reran): string $retry retry()s a run with that many polls and sets
-     *     its third, by-reference argument to whether it reran
+     * @param list<int> $candidates as sweepCandidates() gives them
+     * @param Closure(int): void $dispatch starts runner-retry for that quality run
      * @param Closure(string): void $print writes one line of the sweep's log
      */
-    public static function sweep(array $candidates, Closure $retry, Closure $print): int
+    public static function sweep(array $candidates, Closure $dispatch, Closure $print): int
     {
         if ($candidates === []) {
             $print('no failed quality run to sweep');
         }
-        $waited = false;
         $failures = 0;
-        foreach ($candidates as ['id' => $runId, 'wait' => $wait]) {
-            if ($wait && $waited) {
-                $print("quality run {$runId}: left to a later sweep, which waits for one run");
-                continue;
-            }
-            $reran = false;
+        foreach ($candidates as $runId) {
             try {
-                $print($retry($runId, $wait ? self::SWEEP_POLLS : 0, $reran));
+                $dispatch($runId);
+                $print("quality run {$runId}: handed to runner-retry");
             } catch (\Throwable $error) {
-                $message = self::annotation("quality run {$runId}: {$error->getMessage()}");
-                if (!$reran && self::runGone($error->getMessage())) {
-                    $print("::warning::{$message}");
-                } else {
-                    $print("::error::{$message}");
-                    $failures++;
-                }
+                $print('::error::' . self::annotation("quality run {$runId}: {$error->getMessage()}"));
+                $failures++;
             }
-            $waited = $waited || $wait && $reran;
         }
         return $failures;
     }
@@ -190,16 +162,6 @@ final class RunnerRetry
         return ['runs' => $runs, 'skipped' => $skipped];
     }
 
-    /**
-     * Whether a sweep's error for one run only says that the run is gone, deleted since it was
-     * listed: gh reports the API's 404 or 410. Any other error, such as a refused rerun or a
-     * failed release dispatch, fails the sweep, so that it is seen.
-     */
-    public static function runGone(string $message): bool
-    {
-        return (bool) preg_match('/\(HTTP 4(?:04|10)\)/', $message);
-    }
-
     /** A GitHub workflow command's message, with the characters the runner decodes escaped. */
     public static function annotation(string $message): string
     {
@@ -228,9 +190,7 @@ final class RunnerRetry
      *     running again, rerun by someone else between the inspection and the request
      * @param Closure(): void $continueRelease dispatches the release for this run
      * @param Closure(int): void $sleep waits that many seconds
-     * @param int $polls minute-long waits for all reruns together, within the job's time limit;
-     *     none requests one rerun and leaves its outcome to a later sweep
-     * @param bool $reran set to whether a rerun was requested, even when an error follows
+     * @param int $polls minute-long waits for all reruns together, within the job's time limit
      */
     public static function retry(
         int $runId,
@@ -241,7 +201,6 @@ final class RunnerRetry
         Closure $continueRelease,
         Closure $sleep,
         int $polls = self::RETRY_POLLS,
-        bool &$reran = false,
     ): string {
         $reran = false;
         $poll = 0;
@@ -278,9 +237,6 @@ final class RunnerRetry
                 return "quality run {$runId} attempt {$attempt}: already rerun elsewhere";
             }
             $reran = true;
-            if ($polls === 0) {
-                return "quality run {$runId}: attempt " . ($attempt + 1) . ' requested, left to a later sweep';
-            }
             // The polls are shared by every rerun, so the wait ends here, with a message, before
             // the job's own time limit cuts it short.
             while (true) {

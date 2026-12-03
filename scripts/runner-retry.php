@@ -43,42 +43,48 @@ $branchHead = static function (string $branch) use ($repository): ?string {
     ]);
     return $result['status'] === 0 ? trim($result['stdout']) : null;
 };
-$retry = static fn(int $runId, int $polls, bool &$reran): string => RunnerRetry::retry(
-    $runId,
-    $repository,
-    $get,
-    $branchHead,
-    static function () use ($repository, $runId): bool {
-        $command = ['gh', 'api', '--method', 'POST', "repos/{$repository}/actions/runs/{$runId}/rerun-failed-jobs"];
-        $result = Process::run($command);
-        if ($result['status'] === 0) {
-            return true;
-        }
-        // Someone reran the run after it was inspected: GitHub refuses a second rerun.
-        if (RunnerRetry::alreadyRunning($result['stdout'] . $result['stderr'])) {
-            return false;
-        }
-        throw new ProcessFailedStatus($command, $result['status'] ?? -1, $result['stderr']);
-    },
-    static fn() => Process::check([
-        'gh',
-        'workflow',
-        'run',
-        'release.yml',
-        '--repo',
-        $repository,
-        '--ref',
-        'main',
-        '-f',
-        "quality_run_id={$runId}",
-    ]),
-    static fn(int $seconds) => sleep($seconds),
-    $polls,
-    $reran,
-);
 if (!$sweep) {
-    $reran = false;
-    echo $retry((int) $positionals[1], RunnerRetry::RETRY_POLLS, $reran), "\n";
+    $runId = (int) $positionals[1];
+    echo
+        RunnerRetry::retry(
+            $runId,
+            $repository,
+            $get,
+            $branchHead,
+            static function () use ($repository, $runId): bool {
+                $command = [
+                    'gh',
+                    'api',
+                    '--method',
+                    'POST',
+                    "repos/{$repository}/actions/runs/{$runId}/rerun-failed-jobs",
+                ];
+                $result = Process::run($command);
+                if ($result['status'] === 0) {
+                    return true;
+                }
+                // Someone reran the run after it was inspected: GitHub refuses a second rerun.
+                if (RunnerRetry::alreadyRunning($result['stdout'] . $result['stderr'])) {
+                    return false;
+                }
+                throw new ProcessFailedStatus($command, $result['status'] ?? -1, $result['stderr']);
+            },
+            static fn() => Process::check([
+                'gh',
+                'workflow',
+                'run',
+                'release.yml',
+                '--repo',
+                $repository,
+                '--ref',
+                'main',
+                '-f',
+                "quality_run_id={$runId}",
+            ]),
+            static fn(int $seconds) => sleep($seconds),
+        ),
+        "\n"
+    ;
     exit(0);
 }
 // Failed quality runs whose completion may never have started the retry job, every page of them.
@@ -90,7 +96,7 @@ $listed = Process::output([
     '--jq',
     // Only the fields sweepCandidates() reads: no title or other free text, so each line is a
     // short JSON object, and one that does not decode means the output itself is broken.
-    '.workflow_runs[] | {id, name, status, conclusion, run_attempt, updated_at, event, head_branch}',
+    '.workflow_runs[] | {id, name, status, conclusion, run_attempt, updated_at}',
     "repos/{$repository}/actions/workflows/ci.yml/runs?status=failure&per_page=100&created=%3E%3D"
         . gmdate('Y-m-d\TH:i:s\Z', time() - (2 * RunnerRetry::SWEEP_WINDOW_SECONDS)),
 ]);
@@ -105,7 +111,19 @@ if ($runs === [] && $skipped > 0) {
 }
 $failures = RunnerRetry::sweep(
     RunnerRetry::sweepCandidates($runs, time()),
-    $retry,
+    // A dispatch by the default token still starts the workflow, unlike its other events.
+    static fn(int $runId) => Process::check([
+        'gh',
+        'workflow',
+        'run',
+        'runner-retry.yml',
+        '--repo',
+        $repository,
+        '--ref',
+        'main',
+        '-f',
+        "quality_run_id={$runId}",
+    ]),
     static function (string $line): void {
         echo $line, "\n";
     },

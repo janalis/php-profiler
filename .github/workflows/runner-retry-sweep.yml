@@ -1,11 +1,13 @@
 name: runner-retry-sweep
 # GitHub can drop the completion event that starts runner-retry, as during an Actions incident,
-# leaving a run whose jobs never got a runner failed with no rerun. This sweep hands such runs,
-# once runner-retry would long have rerun them, to the same retry; a run already rerun, or one
-# that failed for any other reason, is left alone. GitHub's scheduler is best effort and can skip
-# a cron for hours, so each new quality run also starts a sweep: any push or pull request on
-# the repository's own branches picks up earlier failures; a fork's pull request starts none. Both events run this file from the default branch, so no
-# pull request's code runs with the write token.
+# leaving a run whose jobs never got a runner failed with no rerun. Once runner-retry would long
+# have rerun such a run, this sweep dispatches runner-retry for it, which reruns it under the same
+# rules and waits for it in the run's own concurrency group; a run already rerun, or one that
+# failed for any other reason, is left alone. GitHub's scheduler is best effort and can skip a
+# cron for hours, so each new quality run also starts a sweep: any push or pull request on the
+# repository's own branches picks up earlier failures; a fork's pull request starts none. Both
+# events run this file from the default branch, so no pull request's code runs with the write
+# token.
 on:
   schedule:
     - cron: '7,37 * * * *'
@@ -23,9 +25,8 @@ jobs:
       github.event_name != 'workflow_run'
       || github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
-    # A sweep waits 300 polls at most, for one run (RunnerRetry::SWEEP_POLLS), so it says why it
-    # stopped instead of being cut off; the rest of GitHub's six hours covers the API calls.
-    timeout-minutes: 360
+    # A sweep waits for nothing: it lists the failed runs and dispatches runner-retry for each.
+    timeout-minutes: 15
     permissions:
       actions: write
       contents: read
