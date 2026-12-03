@@ -90,22 +90,20 @@ $listed = Process::output([
     "repos/{$repository}/actions/workflows/ci.yml/runs?status=failure&per_page=100&created=%3E%3D"
         . gmdate('Y-m-d\TH:i:s\Z', time() - (2 * RunnerRetry::SWEEP_WINDOW_SECONDS)),
 ]);
-$runs = [];
-foreach (preg_split('/\R/', trim($listed), flags: PREG_SPLIT_NO_EMPTY) as $line) {
-    $runs[] = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
-}
-$candidates = RunnerRetry::sweepCandidates($runs, time());
+$candidates = RunnerRetry::sweepCandidates(RunnerRetry::listedRuns($listed), time());
 if ($candidates === []) {
     echo "no failed quality run to sweep\n";
 }
-// A run that cannot be handled, such as one deleted since the listing, does not stop the others.
-$failures = 0;
+// A run that cannot be handled, such as one deleted since the listing, does not stop the others,
+// and it is a warning, not a failed sweep: every later sweep would meet it again. At most one
+// run is waited for, so the waits stay within the job's time limit.
+$waited = false;
 foreach ($candidates as ['id' => $runId, 'wait' => $wait]) {
+    $wait = $wait && !$waited;
+    $waited = $waited || $wait;
     try {
         echo $retry($runId, $wait ? 330 : 0), "\n";
     } catch (Throwable $error) {
-        fwrite(STDERR, "quality run {$runId}: {$error->getMessage()}\n");
-        $failures++;
+        echo '::warning::quality run ', $runId, ': ', str_replace(["\r", "\n"], ' ', $error->getMessage()), "\n";
     }
 }
-exit($failures === 0 ? 0 : 1);
