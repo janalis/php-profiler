@@ -111,6 +111,53 @@ final class RunnerRetry
     }
 
     /**
+     * How many minute-long polls a sweep's one wait may take: the job's 360 minutes leave an
+     * hour for the API calls of the polls and of the runs handled before it.
+     */
+    public const int SWEEP_POLLS = 300;
+
+    /**
+     * Hands each candidate to $retry and returns how many failed. A run deleted since the
+     * listing is a warning and does not stop the others; any other error counts, so that a
+     * refused rerun or a lost release is seen. One run at most is waited for, and only once it
+     * was rerun, so the waits stay within the job's time limit; a second run to wait for is left
+     * to a later sweep rather than rerun with nobody to continue its release.
+     *
+     * @param list<array{id: int, wait: bool}> $candidates as sweepCandidates() gives them
+     * @param Closure(int, int, bool): string $retry retry()s a run with that many polls and sets
+     *     its third, by-reference argument to whether it reran
+     * @param Closure(string): void $print writes one line of the sweep's log
+     */
+    public static function sweep(array $candidates, Closure $retry, Closure $print): int
+    {
+        if ($candidates === []) {
+            $print('no failed quality run to sweep');
+        }
+        $waited = false;
+        $failures = 0;
+        foreach ($candidates as ['id' => $runId, 'wait' => $wait]) {
+            if ($wait && $waited) {
+                $print("quality run {$runId}: left to a later sweep, which waits for one run");
+                continue;
+            }
+            $reran = false;
+            try {
+                $print($retry($runId, $wait ? self::SWEEP_POLLS : 0, $reran));
+            } catch (\Throwable $error) {
+                $message = self::annotation("quality run {$runId}: {$error->getMessage()}");
+                if (!$reran && self::runGone($error->getMessage())) {
+                    $print("::warning::{$message}");
+                } else {
+                    $print("::error::{$message}");
+                    $failures++;
+                }
+            }
+            $waited = $waited || $wait && $reran;
+        }
+        return $failures;
+    }
+
+    /**
      * The runs in `gh api --paginate --jq '.workflow_runs[]'` output: one JSON object a line,
      * and how many lines held none. Only a line feed ends a line: JSON escapes it inside
      * strings, while a run's title may hold any other byte that some line-break patterns match,

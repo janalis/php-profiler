@@ -23,7 +23,7 @@ jobs:
       github.event_name != 'workflow_run'
       || github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
-    # A sweep waits 330 minutes at most, for one run (RunnerRetry::retry), so it says why it
+    # A sweep waits 300 polls at most, for one run (RunnerRetry::SWEEP_POLLS), so it says why it
     # stopped instead of being cut off; the rest of GitHub's six hours covers the API calls.
     timeout-minutes: 360
     permissions:

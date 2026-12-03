@@ -96,33 +96,16 @@ $listed = Process::output([
 if ($skipped > 0) {
     echo "::warning::{$skipped} listed line(s) held no run and were skipped\n";
 }
-$candidates = RunnerRetry::sweepCandidates($runs, time());
-if ($candidates === []) {
-    echo "no failed quality run to sweep\n";
+// A listing with no run in any of its lines is broken as a whole, not empty.
+if ($runs === [] && $skipped > 0) {
+    echo "::error::the listing of failed quality runs held no run\n";
+    exit(1);
 }
-// A run deleted since the listing is a warning and does not stop the others; any other error
-// fails the sweep at the end, so that a refused rerun or a lost release is seen. One run at most
-// is waited for, so the waits stay within the job's time limit; a second main run is left to a
-// later sweep rather than rerun with nobody to continue its release.
-$waited = false;
-$failures = 0;
-foreach ($candidates as ['id' => $runId, 'wait' => $wait]) {
-    if ($wait && $waited) {
-        echo "quality run {$runId}: left to a later sweep, which waits for one run\n";
-        continue;
-    }
-    $reran = false;
-    try {
-        echo $retry($runId, $wait ? 330 : 0, $reran), "\n";
-    } catch (Throwable $error) {
-        $message = RunnerRetry::annotation("quality run {$runId}: {$error->getMessage()}");
-        if (!$reran && RunnerRetry::runGone($error->getMessage())) {
-            echo "::warning::{$message}\n";
-        } else {
-            echo "::error::{$message}\n";
-            $failures++;
-        }
-    }
-    $waited = $waited || $wait && $reran;
-}
+$failures = RunnerRetry::sweep(
+    RunnerRetry::sweepCandidates($runs, time()),
+    $retry,
+    static function (string $line): void {
+        echo $line, "\n";
+    },
+);
 exit($failures === 0 ? 0 : 1);
