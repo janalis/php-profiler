@@ -16,6 +16,12 @@ final class RunnerRetry
     /** Attempts a run may reach through these reruns: the original and three retries. */
     public const int MAX_ATTEMPTS = 4;
 
+    /**
+     * How many minute-long polls the retry job's reruns share: runner-retry.yml's 345 minutes
+     * leave a quarter hour for the API calls.
+     */
+    public const int RETRY_POLLS = 330;
+
     /** The jobs that only summarize or continue from the others. */
     private const array FOLLOWERS = ['quality-gate', 'release-continuation'];
 
@@ -124,7 +130,7 @@ final class RunnerRetry
      * to a later sweep rather than rerun with nobody to continue its release.
      *
      * @param list<array{id: int, wait: bool}> $candidates as sweepCandidates() gives them
-     * @param Closure(int, int, bool): string $retry retry()s a run with that many polls and sets
+     * @param Closure(int, int, bool &$reran): string $retry retry()s a run with that many polls and sets
      *     its third, by-reference argument to whether it reran
      * @param Closure(string): void $print writes one line of the sweep's log
      */
@@ -158,11 +164,11 @@ final class RunnerRetry
     }
 
     /**
-     * The runs in `gh api --paginate --jq '.workflow_runs[]'` output: one JSON object a line,
-     * and how many lines held none. Only a line feed ends a line: JSON escapes it inside
+     * The runs in `gh api --paginate --jq '.workflow_runs[] | {...}'` output: one JSON object
+     * with an integer id a line, and how many lines held none. Only a line feed ends a line: JSON escapes it inside
      * strings, while a run's title may hold any other byte that some line-break patterns match,
      * such as 0x85 within UTF-8 characters. A line that is not a JSON object is skipped and
-     * counted, so that one bad line cannot stop every sweep while it stays listed.
+     * counted, as is an object with no run id, such as an error message.
      *
      * @return array{runs: list<array<string, mixed>>, skipped: int}
      */
@@ -175,7 +181,7 @@ final class RunnerRetry
                 continue;
             }
             $run = json_decode($line, true);
-            if (is_array($run) && !array_is_list($run)) {
+            if (is_array($run) && !array_is_list($run) && is_int($run['id'] ?? null)) {
                 $runs[] = $run;
             } else {
                 $skipped++;
@@ -234,7 +240,7 @@ final class RunnerRetry
         Closure $rerun,
         Closure $continueRelease,
         Closure $sleep,
-        int $polls = 330,
+        int $polls = self::RETRY_POLLS,
         bool &$reran = false,
     ): string {
         $reran = false;

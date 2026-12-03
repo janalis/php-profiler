@@ -78,7 +78,7 @@ $retry = static fn(int $runId, int $polls, bool &$reran): string => RunnerRetry:
 );
 if (!$sweep) {
     $reran = false;
-    echo $retry((int) $positionals[1], 330, $reran), "\n";
+    echo $retry((int) $positionals[1], RunnerRetry::RETRY_POLLS, $reran), "\n";
     exit(0);
 }
 // Failed quality runs whose completion may never have started the retry job, every page of them.
@@ -88,7 +88,9 @@ $listed = Process::output([
     'api',
     '--paginate',
     '--jq',
-    '.workflow_runs[]',
+    // Only the fields sweepCandidates() reads: no title or other free text, so each line is a
+    // short JSON object, and one that does not decode means the output itself is broken.
+    '.workflow_runs[] | {id, name, status, conclusion, run_attempt, updated_at, event, head_branch}',
     "repos/{$repository}/actions/workflows/ci.yml/runs?status=failure&per_page=100&created=%3E%3D"
         . gmdate('Y-m-d\TH:i:s\Z', time() - (2 * RunnerRetry::SWEEP_WINDOW_SECONDS)),
 ]);
@@ -96,7 +98,7 @@ $listed = Process::output([
 if ($skipped > 0) {
     echo "::warning::{$skipped} listed line(s) held no run and were skipped\n";
 }
-// A listing with no run in any of its lines is broken as a whole, not empty.
+// A listing whose every line is unreadable is broken as a whole, not empty.
 if ($runs === [] && $skipped > 0) {
     echo "::error::the listing of failed quality runs held no run\n";
     exit(1);

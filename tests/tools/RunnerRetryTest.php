@@ -55,7 +55,7 @@ function unassignedJobs(): array
 function retryScenario(
     array $attempts,
     array $run = [],
-    int $polls = 330,
+    int $polls = RunnerRetry::RETRY_POLLS,
     bool $finishes = true,
     bool $accepted = true,
 ): array {
@@ -130,7 +130,7 @@ function retryScenarioReran(array $attempts, bool &$reran): string
             throw new RuntimeException('dispatch refused');
         },
         static function (int $seconds): void {},
-        330,
+        RunnerRetry::RETRY_POLLS,
         $reran,
     );
 }
@@ -179,7 +179,12 @@ return [
     'a sweep fails on errors other than a run gone before its rerun' => static function (): void {
         $lines = [];
         $failures = RunnerRetry::sweep(
-            [['id' => 1, 'wait' => false], ['id' => 2, 'wait' => false], ['id' => 3, 'wait' => true]],
+            [
+                ['id' => 1, 'wait' => false],
+                ['id' => 2, 'wait' => false],
+                ['id' => 3, 'wait' => true],
+                ['id' => 4, 'wait' => true],
+            ],
             static function (int $runId, int $polls, bool &$reran): string {
                 // Run 1 is gone; run 2's rerun is refused; run 3 passes on a rerun whose release
                 // dispatch fails, and its wait still counts as spent.
@@ -200,6 +205,7 @@ return [
                 '::warning::quality run 1: gh exited with status 1: gh: Not Found (HTTP 404)',
                 '::error::quality run 2: gh exited with status 1: gh: refused 100%25%0A(HTTP 403)',
                 '::error::quality run 3: gh exited with status 1: gh: Not Found (HTTP 404)',
+                'quality run 4: left to a later sweep, which waits for one run',
             ],
             $lines,
         );
@@ -219,8 +225,8 @@ return [
         // A line that is not a run is counted and skipped; the other runs are kept.
         same([
             'runs' => [['id' => 1, 'display_title' => 'fix 😅 ą']],
-            'skipped' => 3,
-        ], RunnerRetry::listedRuns("{\"id\": 2, \"display_ti\n{$first}\n[1]\n\xff\n"));
+            'skipped' => 5,
+        ], RunnerRetry::listedRuns("{\"id\": 2, \"display_ti\n{$first}\n[1]\n\xff\n{\"message\": \"Server Error\"}\n{\"id\": \"3\"}\n"));
     },
     'only a run gone since the listing is a warning in a sweep' => static function (): void {
         same(true, RunnerRetry::runGone('gh exited with status 1: gh: Not Found (HTTP 404)'));
