@@ -148,8 +148,10 @@ final class RunnerRetry
     /**
      * Whether a release run, as the REST API lists them for the run's commit, started once the
      * run passed: runner-retry's dispatch, or the completion event of a rerun by a person. A
-     * skipped release run is a failed attempt's completion, which continued nothing. A minute
-     * of slack covers clocks and a dispatch made as the run completed.
+     * skipped release run is a failed attempt's completion, which continued nothing, and a
+     * cancelled one was displaced in the release's concurrency group before it ran. A failed
+     * one did run, and is left to a person. A minute of slack covers clocks and a dispatch made
+     * as the run completed.
      *
      * @param list<array<string, mixed>> $releaseRuns
      */
@@ -157,7 +159,11 @@ final class RunnerRetry
     {
         foreach ($releaseRuns as $release) {
             $created = strtotime((string) ($release['created_at'] ?? ''));
-            if (($release['conclusion'] ?? null) !== 'skipped' && $created !== false && $created >= ($passed - 60)) {
+            if (
+                !in_array($release['conclusion'] ?? null, ['skipped', 'cancelled'], true)
+                && $created !== false
+                && $created >= ($passed - 60)
+            ) {
                 return true;
             }
         }
@@ -165,12 +171,14 @@ final class RunnerRetry
     }
 
     /**
-     * Continues the release for each candidate still at main's head that no release run has
-     * continued since it passed, and returns how many failed; an error does not stop the others.
+     * Continues the release for the newest candidate at main's head, unless a release run has
+     * continued it since it passed, and returns how many errors there were: none or one. Only
+     * main's head matters, since a newer commit's run releases from there; looking it up is
+     * left until there is a candidate.
      *
      * @param list<array{id: int, head_sha: string, updated: int}> $candidates as
      *     continuationCandidates() gives them
-     * @param Closure(): ?string $mainHead main's current head
+     * @param Closure(): string $mainHead main's current head; throws when it cannot be read
      * @param Closure(string): list<array<string, mixed>> $releaseRuns the release runs for a commit
      * @param Closure(int): void $continueRelease dispatches the release for that quality run
      * @param Closure(string): void $print writes one line of the sweep's log
@@ -182,24 +190,29 @@ final class RunnerRetry
         Closure $continueRelease,
         Closure $print,
     ): int {
-        $failures = 0;
-        foreach ($candidates as ['id' => $runId, 'head_sha' => $sha, 'updated' => $passed]) {
-            try {
-                if ($mainHead() !== $sha) {
-                    // A newer commit's run releases from there.
-                    continue;
-                }
-                if (self::releaseContinued($releaseRuns($sha), $passed)) {
-                    continue;
-                }
-                $continueRelease($runId);
-                $print("quality run {$runId}: passed on a rerun; release continued");
-            } catch (\Throwable $error) {
-                $print('::error::' . self::annotation("quality run {$runId}: {$error->getMessage()}"));
-                $failures++;
-            }
+        if ($candidates === []) {
+            return 0;
         }
-        return $failures;
+        $runId = null;
+        try {
+            $head = $mainHead();
+            foreach ($candidates as $candidate) {
+                if ($candidate['head_sha'] !== $head) {
+                    continue;
+                }
+                $runId = $candidate['id'];
+                if (!self::releaseContinued($releaseRuns($head), $candidate['updated'])) {
+                    $continueRelease($runId);
+                    $print("quality run {$runId}: passed on a rerun; release continued");
+                }
+                break;
+            }
+        } catch (\Throwable $error) {
+            $subject = $runId === null ? 'release continuation' : "quality run {$runId}";
+            $print('::error::' . self::annotation("{$subject}: {$error->getMessage()}"));
+            return 1;
+        }
+        return 0;
     }
 
     /**

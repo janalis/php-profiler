@@ -148,9 +148,19 @@ $passed = RunnerRetry::listedRuns(Process::output([
 if ($passed['skipped'] > 0) {
     echo "::warning::{$passed['skipped']} listed line(s) held no passed run and were skipped\n";
 }
+if ($passed['runs'] === [] && $passed['skipped'] > 0) {
+    echo "::error::the listing of passed main runs held no run\n";
+    $failures++;
+}
 $failures += RunnerRetry::continueReleases(
     RunnerRetry::continuationCandidates($passed['runs'], time()),
-    static fn(): ?string => $branchHead('main'),
+    static function () use ($repository): string {
+        $head = trim(Process::output(['gh', 'api', "repos/{$repository}/branches/main", '--jq', '.commit.sha']));
+        if (!preg_match('/\A[0-9a-f]{40}\z/D', $head)) {
+            throw new UnexpectedValueException("main's head is not a commit: {$head}");
+        }
+        return $head;
+    },
     static fn(string $sha): array => RunnerRetry::listedRuns(Process::output([
         'gh',
         'api',

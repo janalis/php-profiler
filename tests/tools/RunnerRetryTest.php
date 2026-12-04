@@ -226,40 +226,60 @@ return [
         ], $passedAt));
         same(true, RunnerRetry::releaseContinued([$release($passedAt + 30, null)], $passedAt));
         same(true, RunnerRetry::releaseContinued([$release($passedAt - 30, 'failure')], $passedAt));
-        // Only a run still at main's head and not yet continued is released; errors count.
-        $lines = [];
-        $continued = [];
-        $failures = RunnerRetry::continueReleases(
-            [
-                ['id' => 4, 'head_sha' => 'old', 'updated' => $passedAt],
-                ['id' => 3, 'head_sha' => 'done', 'updated' => $passedAt],
-                ['id' => 2, 'head_sha' => 'head', 'updated' => $passedAt],
-                ['id' => 1, 'head_sha' => 'broken', 'updated' => $passedAt],
-            ],
-            static fn(): string => 'head',
-            static fn(string $sha): array => $sha === 'done' ? [$release($passedAt + 5, 'success')] : [],
-            static function (int $runId) use (&$continued): void {
-                $continued[] = $runId;
-            },
-            static function (string $line) use (&$lines): void {
-                $lines[] = $line;
-            },
-        );
-        same([0, [2]], [$failures, $continued]);
-        same(['quality run 2: passed on a rerun; release continued'], $lines);
-        $lines = [];
-        $failures = RunnerRetry::continueReleases(
-            [['id' => 2, 'head_sha' => 'head', 'updated' => $passedAt]],
-            static fn(): string => 'head',
+        same(false, RunnerRetry::releaseContinued([$release($passedAt + 30, 'cancelled')], $passedAt));
+        // Only the newest run at main's head is released, once, unless a release continued it.
+        $continue = static function (array $candidates, Closure $head, Closure $releases): array {
+            $lines = [];
+            $continued = [];
+            $failures = RunnerRetry::continueReleases(
+                $candidates,
+                $head,
+                $releases,
+                static function (int $runId) use (&$continued): void {
+                    $continued[] = $runId;
+                },
+                static function (string $line) use (&$lines): void {
+                    $lines[] = $line;
+                },
+            );
+            return [$failures, $continued, $lines];
+        };
+        $candidates = [
+            ['id' => 4, 'head_sha' => 'old', 'updated' => $passedAt + 20],
+            ['id' => 3, 'head_sha' => 'head', 'updated' => $passedAt + 10],
+            ['id' => 2, 'head_sha' => 'head', 'updated' => $passedAt],
+        ];
+        $head = static fn(): string => 'head';
+        same([0, [3], ['quality run 3: passed on a rerun; release continued']], $continue(
+            $candidates,
+            $head,
             static fn(string $sha): array => [],
-            static function (int $runId): void {
-                throw new RuntimeException('dispatch refused');
-            },
-            static function (string $line) use (&$lines): void {
-                $lines[] = $line;
-            },
+        ));
+        same([0, [], []], $continue($candidates, $head, static fn(string $sha): array => [
+            $release($passedAt + 15, 'success'),
+        ]));
+        same([0, [], []], $continue([$candidates[0]], $head, static fn(string $sha): array => []));
+        // No candidate needs no lookup; a failed lookup is an error, not a newer commit.
+        same(
+            [0, [], []],
+            $continue([], static fn(): string => throw new RuntimeException('unused'), static fn(): array => []),
         );
-        same([1, ['::error::quality run 2: dispatch refused']], [$failures, $lines]);
+        same(
+            [1, [], ['::error::release continuation: gh: Server Error (HTTP 502)']],
+            $continue(
+                $candidates,
+                static fn(): string => throw new RuntimeException('gh: Server Error (HTTP 502)'),
+                static fn(): array => [],
+            ),
+        );
+        same(
+            [1, [], ['::error::quality run 3: listing refused']],
+            $continue(
+                $candidates,
+                $head,
+                static fn(string $sha): array => throw new RuntimeException('listing refused'),
+            ),
+        );
     },
     'listed runs are split at line feeds alone' => static function (): void {
         // 😅 and ą end in byte 0x85, which an unanchored \R takes for a line break.
