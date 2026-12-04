@@ -184,6 +184,103 @@ return [
         same(false, RunnerRetry::needsRerun(7, RETRY_REPOSITORY, $get($run, ['message' => 'x']), $head));
         same(false, RunnerRetry::needsRerun(7, RETRY_REPOSITORY, $get(['id' => 7], $unassigned), $head));
     },
+    'a sweep continues the release of a main run that passed on a rerun' => static function (): void {
+        $now = 1_800_000_000;
+        $at = static fn(int $ago): string => gmdate('Y-m-d\TH:i:s\Z', $now - $ago);
+        $grace = RunnerRetry::SWEEP_GRACE_SECONDS;
+        $passed = static fn(array $changes): array => retryRun([
+            'conclusion' => 'success',
+            'event' => 'push',
+            'run_attempt' => 2,
+            'updated_at' => $at($grace + 60),
+            ...$changes,
+        ]);
+        $runs = [
+            $passed(['id' => 1, 'updated_at' => $at($grace + 600)]),
+            $passed(['id' => 2]),
+            $passed(['id' => 3, 'run_attempt' => 1]),
+            $passed(['id' => 4, 'head_branch' => 'topic']),
+            $passed(['id' => 5, 'event' => 'pull_request']),
+            $passed(['id' => 6, 'updated_at' => $at($grace - 60)]),
+            $passed(['id' => 7, 'updated_at' => $at(RunnerRetry::SWEEP_WINDOW_SECONDS + 60)]),
+            $passed(['id' => 8, 'conclusion' => 'failure']),
+            $passed(['id' => 9, 'head_sha' => null]),
+        ];
+        same(
+            [
+                ['id' => 2, 'head_sha' => RETRY_SHA, 'updated' => $now - $grace - 60],
+                ['id' => 1, 'head_sha' => RETRY_SHA, 'updated' => $now - $grace - 600],
+            ],
+            RunnerRetry::continuationCandidates($runs, $now),
+        );
+        // A skipped release run, or one from before the run passed, continued nothing.
+        $passedAt = $now - 1000;
+        $release = static fn(int $at, ?string $conclusion): array => [
+            'created_at' => gmdate('Y-m-d\TH:i:s\Z', $at),
+            'conclusion' => $conclusion,
+        ];
+        same(false, RunnerRetry::releaseContinued([], $passedAt));
+        same(false, RunnerRetry::releaseContinued([
+            $release($passedAt + 30, 'skipped'),
+            $release($passedAt - 600, 'success'),
+        ], $passedAt));
+        same(true, RunnerRetry::releaseContinued([$release($passedAt + 30, null)], $passedAt));
+        same(true, RunnerRetry::releaseContinued([$release($passedAt - 30, 'failure')], $passedAt));
+        same(false, RunnerRetry::releaseContinued([$release($passedAt + 30, 'cancelled')], $passedAt));
+        // Only the newest run at main's head is released, once, unless a release continued it.
+        $continue = static function (array $candidates, Closure $head, Closure $releases): array {
+            $lines = [];
+            $continued = [];
+            $failures = RunnerRetry::continueReleases(
+                $candidates,
+                $head,
+                $releases,
+                static function (int $runId) use (&$continued): void {
+                    $continued[] = $runId;
+                },
+                static function (string $line) use (&$lines): void {
+                    $lines[] = $line;
+                },
+            );
+            return [$failures, $continued, $lines];
+        };
+        $candidates = [
+            ['id' => 4, 'head_sha' => 'old', 'updated' => $passedAt + 20],
+            ['id' => 3, 'head_sha' => 'head', 'updated' => $passedAt + 10],
+            ['id' => 2, 'head_sha' => 'head', 'updated' => $passedAt],
+        ];
+        $head = static fn(): string => 'head';
+        same([0, [3], ['quality run 3: passed on a rerun; release continued']], $continue(
+            $candidates,
+            $head,
+            static fn(string $sha): array => [],
+        ));
+        same([0, [], []], $continue($candidates, $head, static fn(string $sha): array => [
+            $release($passedAt + 15, 'success'),
+        ]));
+        same([0, [], []], $continue([$candidates[0]], $head, static fn(string $sha): array => []));
+        // No candidate needs no lookup; a failed lookup is an error, not a newer commit.
+        same(
+            [0, [], []],
+            $continue([], static fn(): string => throw new RuntimeException('unused'), static fn(): array => []),
+        );
+        same(
+            [1, [], ['::error::release continuation: gh: Server Error (HTTP 502)']],
+            $continue(
+                $candidates,
+                static fn(): string => throw new RuntimeException('gh: Server Error (HTTP 502)'),
+                static fn(): array => [],
+            ),
+        );
+        same(
+            [1, [], ['::error::quality run 3: listing refused']],
+            $continue(
+                $candidates,
+                $head,
+                static fn(string $sha): array => throw new RuntimeException('listing refused'),
+            ),
+        );
+    },
     'listed runs are split at line feeds alone' => static function (): void {
         // 😅 and ą end in byte 0x85, which an unanchored \R takes for a line break.
         $first = json_encode(['id' => 1, 'display_title' => 'fix 😅 ą'], JSON_UNESCAPED_UNICODE);

@@ -110,6 +110,112 @@ final class RunnerRetry
     }
 
     /**
+     * The main push runs that passed on a rerun, past the grace and within the window, newest
+     * first. runner-retry continues the release when such a run passes while it waits; one
+     * whose rerun outlasted that wait, or whose waiting job was lost, passes with nobody to
+     * continue it, and a sweep does so if nothing has since.
+     *
+     * @param list<array<string, mixed>> $runs workflow runs, as the REST API lists them
+     * @return list<array{id: int, head_sha: string, updated: int}>
+     */
+    public static function continuationCandidates(array $runs, int $now): array
+    {
+        $candidates = [];
+        foreach ($runs as $run) {
+            $updated = strtotime((string) ($run['updated_at'] ?? ''));
+            if (
+                ($run['name'] ?? null) !== 'quality'
+                || ($run['status'] ?? null) !== 'completed'
+                || ($run['conclusion'] ?? null) !== 'success'
+                || ($run['event'] ?? null) !== 'push'
+                || ($run['head_branch'] ?? null) !== 'main'
+                || !is_int($run['id'] ?? null)
+                || !is_int($run['run_attempt'] ?? null)
+                || $run['run_attempt'] < 2
+                || !is_string($run['head_sha'] ?? null)
+                || $updated === false
+                || ($now - $updated) < self::SWEEP_GRACE_SECONDS
+                || ($now - $updated) > self::SWEEP_WINDOW_SECONDS
+            ) {
+                continue;
+            }
+            $candidates[] = ['id' => $run['id'], 'head_sha' => $run['head_sha'], 'updated' => $updated];
+        }
+        usort($candidates, static fn(array $left, array $right): int => $right['updated'] <=> $left['updated']);
+        return $candidates;
+    }
+
+    /**
+     * Whether a release run, as the REST API lists them for the run's commit, started once the
+     * run passed: runner-retry's dispatch, or the completion event of a rerun by a person. A
+     * skipped release run is a failed attempt's completion, which continued nothing, and a
+     * cancelled one was displaced in the release's concurrency group before it ran. A failed
+     * one did run, and is left to a person. A minute of slack covers clocks and a dispatch made
+     * as the run completed.
+     *
+     * @param list<array<string, mixed>> $releaseRuns
+     */
+    public static function releaseContinued(array $releaseRuns, int $passed): bool
+    {
+        foreach ($releaseRuns as $release) {
+            $created = strtotime((string) ($release['created_at'] ?? ''));
+            if (
+                !in_array($release['conclusion'] ?? null, ['skipped', 'cancelled'], true)
+                && $created !== false
+                && $created >= ($passed - 60)
+            ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Continues the release for the newest candidate at main's head, unless a release run has
+     * continued it since it passed, and returns how many errors there were: none or one. Only
+     * main's head matters, since a newer commit's run releases from there; looking it up is
+     * left until there is a candidate.
+     *
+     * @param list<array{id: int, head_sha: string, updated: int}> $candidates as
+     *     continuationCandidates() gives them
+     * @param Closure(): string $mainHead main's current head; throws when it cannot be read
+     * @param Closure(string): list<array<string, mixed>> $releaseRuns the release runs for a commit
+     * @param Closure(int): void $continueRelease dispatches the release for that quality run
+     * @param Closure(string): void $print writes one line of the sweep's log
+     */
+    public static function continueReleases(
+        array $candidates,
+        Closure $mainHead,
+        Closure $releaseRuns,
+        Closure $continueRelease,
+        Closure $print,
+    ): int {
+        if ($candidates === []) {
+            return 0;
+        }
+        $runId = null;
+        try {
+            $head = $mainHead();
+            foreach ($candidates as $candidate) {
+                if ($candidate['head_sha'] !== $head) {
+                    continue;
+                }
+                $runId = $candidate['id'];
+                if (!self::releaseContinued($releaseRuns($head), $candidate['updated'])) {
+                    $continueRelease($runId);
+                    $print("quality run {$runId}: passed on a rerun; release continued");
+                }
+                break;
+            }
+        } catch (\Throwable $error) {
+            $subject = $runId === null ? 'release continuation' : "quality run {$runId}";
+            $print('::error::' . self::annotation("{$subject}: {$error->getMessage()}"));
+            return 1;
+        }
+        return 0;
+    }
+
+    /**
      * Dispatches the retry job for each candidate that shouldRerun() holds for, so that a run
      * that failed for any other reason starts no job, and returns how many failed. A run deleted
      * since the listing is a warning; any other error, such as a refused dispatch, does not stop
