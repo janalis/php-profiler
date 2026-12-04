@@ -75,6 +75,9 @@ final class RunnerRetry
      */
     public const int SWEEP_WINDOW_SECONDS = 12 * 3600;
 
+    /** The title release.yml gives its run, followed by the quality run it continues. */
+    public const string RELEASE_TITLE = 'release for quality run ';
+
     /**
      * The failed quality runs a sweep should hand to runner-retry, newest first. GitHub can drop
      * the completion event that starts the retry job, as during an Actions incident; the sweep
@@ -146,23 +149,21 @@ final class RunnerRetry
     }
 
     /**
-     * Whether a release run, as the REST API lists them for the run's commit, started once the
-     * run passed: runner-retry's dispatch, or the completion event of a rerun by a person. A
-     * skipped release run is a failed attempt's completion, which continued nothing, and a
-     * cancelled one was displaced in the release's concurrency group before it ran. A failed
-     * one did run, and is left to a person. A minute of slack covers clocks and a dispatch made
-     * as the run completed.
+     * Whether a release run has continued that quality run: runner-retry's dispatch, or the
+     * completion event of a rerun by a person. The release names its quality run in its title,
+     * since every release run is listed at main's head commit, whatever it was for. A skipped
+     * release run is a failed attempt's completion, which continued nothing, and a cancelled one
+     * was displaced in the release's concurrency group before it ran. A failed one did run, and
+     * is left to a person.
      *
      * @param list<array<string, mixed>> $releaseRuns
      */
-    public static function releaseContinued(array $releaseRuns, int $passed): bool
+    public static function releaseContinued(array $releaseRuns, int $runId): bool
     {
         foreach ($releaseRuns as $release) {
-            $created = strtotime((string) ($release['created_at'] ?? ''));
             if (
-                !in_array($release['conclusion'] ?? null, ['skipped', 'cancelled'], true)
-                && $created !== false
-                && $created >= ($passed - 60)
+                ($release['display_title'] ?? null) === self::RELEASE_TITLE . $runId
+                && !in_array($release['conclusion'] ?? null, ['skipped', 'cancelled'], true)
             ) {
                 return true;
             }
@@ -201,7 +202,7 @@ final class RunnerRetry
                     continue;
                 }
                 $runId = $candidate['id'];
-                if (!self::releaseContinued($releaseRuns($head), $candidate['updated'])) {
+                if (!self::releaseContinued($releaseRuns($head), $runId)) {
                     $continueRelease($runId);
                     $print("quality run {$runId}: passed on a rerun; release continued");
                 }
@@ -254,7 +255,8 @@ final class RunnerRetry
     }
 
     /**
-     * Whether shouldRerun() holds for run $runId's last attempt, as retry() inspects it.
+     * Whether shouldRerun() holds for run $runId's last attempt, as retry() inspects it. A run
+     * or jobs response with nothing to inspect throws, so the sweep reports it.
      *
      * @param Closure(string): mixed $get GETs a repository API path
      * @param Closure(string): ?string $branchHead the branch's current head, null when gone
@@ -264,14 +266,13 @@ final class RunnerRetry
         $run = $get("actions/runs/{$runId}");
         $attempt = is_array($run) ? $run['run_attempt'] ?? null : null;
         if (!is_int($attempt)) {
-            return false;
+            throw new \UnexpectedValueException('no attempt to inspect');
         }
         $jobs = $get("actions/runs/{$runId}/attempts/{$attempt}/jobs?per_page=100");
-        return (
-            is_array($jobs)
-            && is_array($jobs['jobs'] ?? null)
-            && self::shouldRerun($run, $jobs['jobs'], $repository, $branchHead((string) ($run['head_branch'] ?? '')))
-        );
+        if (!is_array($jobs) || !is_array($jobs['jobs'] ?? null)) {
+            throw new \UnexpectedValueException('no jobs to inspect');
+        }
+        return self::shouldRerun($run, $jobs['jobs'], $repository, $branchHead((string) ($run['head_branch'] ?? '')));
     }
 
     /**
