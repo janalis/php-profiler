@@ -19,4 +19,12 @@ if [[ -n "$matches" ]]; then
   printf 'Python commands or paths remain:\n%s\n' "$matches" >&2
   status=1
 fi
+# A package mirror can stall with no output: every apt-get that reaches the network in a workflow
+# runs under retry-timeout.sh, and an install that does not is one from the downloaded cache alone.
+matches=$(git grep -nIE "apt-get[[:space:]]+(update|(-[^[:space:]]+[[:space:]]+)*install)" -- .github/workflows \
+  | grep -vE "retry-timeout\.sh [0-9]+ [0-9]+ sudo apt-get|apt-get install .*--no-download" || true)
+if [[ -n "$matches" ]]; then
+  printf 'apt-get reaches the network without retry-timeout.sh:\n%s\n' "$matches" >&2
+  status=1
+fi
 exit "$status"
