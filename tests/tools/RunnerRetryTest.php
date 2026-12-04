@@ -118,10 +118,13 @@ return [
             $lines = [];
             $dispatched = [];
             $failures = RunnerRetry::sweep(
-                [5, 4, 3, 2, 1],
+                [6, 5, 4, 3, 2, 1],
+                // Run 6 already has a runner-retry run queued or running: it is not inspected.
+                [6 => true, 99 => true],
                 static function (int $runId): bool {
                     // Run 4 failed for another reason; run 5 is gone; run 3's inspection fails.
                     return match ($runId) {
+                        6 => throw new LogicException('run 6 inspected'),
                         5 => throw new RuntimeException('gh exited with status 1: gh: Not Found (HTTP 404)'),
                         3 => throw new RuntimeException('gh exited with status 1: gh: Server Error (HTTP 502)'),
                         4 => false,
@@ -141,6 +144,7 @@ return [
             same(2, $failures);
             same([2, 1], $dispatched);
             same([
+                'quality run 6: runner-retry already on it',
                 '::warning::quality run 5: gh exited with status 1: gh: Not Found (HTTP 404)',
                 'quality run 4: no rerun',
                 '::error::quality run 3: gh exited with status 1: gh: Server Error (HTTP 502)',
@@ -149,6 +153,7 @@ return [
             ], $lines);
             $lines = [];
             same(0, RunnerRetry::sweep(
+                [],
                 [],
                 static fn(int $runId): bool => true,
                 static function (int $runId): void {},
@@ -201,7 +206,33 @@ return [
             ))->getMessage(),
         );
     },
-    'a sweep continues the release of a main run that passed on a rerun' => static function (): void {
+    'a sweep leaves a run to the runner-retry run queued or running for it' => static function (): void {
+        $retry = static fn(string $title, string $status): array => [
+            'id' => 1,
+            'display_title' => $title,
+            'status' => $status,
+        ];
+        same([7 => true, 8 => true], RunnerRetry::activeRetries([
+            $retry(RunnerRetry::RETRY_TITLE . '7', 'queued'),
+            $retry(RunnerRetry::RETRY_TITLE . '8', 'in_progress'),
+            $retry(RunnerRetry::RETRY_TITLE . '9', 'completed'),
+            $retry(RunnerRetry::RETRY_TITLE . '07', 'queued'),
+            $retry(RunnerRetry::RETRY_TITLE . '10 ', 'queued'),
+            $retry('runner-retry', 'queued'),
+            ['id' => 2, 'status' => 'queued'],
+        ]));
+    },
+    'the workflows title their runs as the sweep reads them' => static function (): void {
+        foreach ([
+            'release.yml' => [RunnerRetry::RELEASE_TITLE, 'inputs.quality_run_id || github.event.workflow_run.id'],
+            'runner-retry.yml' => [RunnerRetry::RETRY_TITLE, 'github.event.workflow_run.id || inputs.quality_run_id'],
+        ] as $workflow => [$title, $runId]) {
+            $text = (string) file_get_contents(ROOT . "/.github/workflows/{$workflow}");
+            same(1, preg_match('/^run-name: (.*)$/m', $text, $match), $workflow);
+            same($title . '${{ ' . $runId . ' }}', $match[1], $workflow);
+        }
+    },
+    'a sweep continues the release of a main run that passed' => static function (): void {
         $now = 1_800_000_000;
         $at = static fn(int $ago): string => gmdate('Y-m-d\TH:i:s\Z', $now - $ago);
         $grace = RunnerRetry::SWEEP_GRACE_SECONDS;
@@ -215,7 +246,8 @@ return [
         $runs = [
             $passed(['id' => 1, 'updated_at' => $at($grace + 600)]),
             $passed(['id' => 2]),
-            $passed(['id' => 3, 'run_attempt' => 1]),
+            // A run that passed on its first attempt counts too: its release can be displaced.
+            $passed(['id' => 3, 'run_attempt' => 1, 'updated_at' => $at($grace + 120)]),
             $passed(['id' => 4, 'head_branch' => 'topic']),
             $passed(['id' => 5, 'event' => 'pull_request']),
             $passed(['id' => 6, 'updated_at' => $at($grace - 60)]),
@@ -226,6 +258,7 @@ return [
         same(
             [
                 ['id' => 2, 'head_sha' => RETRY_SHA, 'updated' => $now - $grace - 60],
+                ['id' => 3, 'head_sha' => RETRY_SHA, 'updated' => $now - $grace - 120],
                 ['id' => 1, 'head_sha' => RETRY_SHA, 'updated' => $now - $grace - 600],
             ],
             RunnerRetry::continuationCandidates($runs, $now),
@@ -524,26 +557,31 @@ return [
         }
         same(true, $refused);
     },
-    'unexpected API answers stop without a rerun' => static function (): void {
+    'unexpected API answers fail the job without a rerun' => static function (): void {
         $calls = 0;
         $never = static function () use (&$calls): void {
             $calls++;
         };
+        $run = static fn(string $path): mixed => (
+            str_ends_with($path, '/7') ? retryRun() : ['message' => 'rate limited']
+        );
         foreach ([
-            static fn(string $path): mixed => ['message' => 'Not Found'],
-            static fn(string $path): mixed => str_ends_with($path, '/7') ? retryRun() : ['message' => 'rate limited'],
-            static fn(string $path): mixed => null,
-        ] as $get) {
-            $outcome = RunnerRetry::retry(
-                7,
-                RETRY_REPOSITORY,
-                $get,
-                static fn(): string => RETRY_SHA,
-                $never,
-                $never,
-                $never,
+            ['quality run 7: no attempt to inspect', static fn(string $path): mixed => ['message' => 'Not Found']],
+            ['quality run 7 attempt 1: no jobs to inspect', $run],
+            ['quality run 7: no attempt to inspect', static fn(string $path): mixed => null],
+        ] as [$message, $get]) {
+            same(
+                $message,
+                throws(UnexpectedValueException::class, static fn() => RunnerRetry::retry(
+                    7,
+                    RETRY_REPOSITORY,
+                    $get,
+                    static fn(): string => RETRY_SHA,
+                    $never,
+                    $never,
+                    $never,
+                ))->getMessage(),
             );
-            same(true, str_starts_with($outcome, 'quality run 7'), $outcome);
         }
         same(0, $calls);
     },

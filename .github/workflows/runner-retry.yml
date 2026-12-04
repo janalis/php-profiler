@@ -5,6 +5,8 @@ name: runner-retry
 # caused by the default token, may start no workflow, so this job waits for each rerun and
 # continues the release itself when a main push run passes on one. runner-retry-sweep dispatches
 # this workflow for a failed run whose completion event GitHub dropped.
+# The quality run in the title lets the sweep see that a run already has a job queued or running.
+run-name: runner-retry for quality run ${{ github.event.workflow_run.id || inputs.quality_run_id }}
 on:
   workflow_run:
     workflows: [quality]
