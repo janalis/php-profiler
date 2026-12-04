@@ -79,7 +79,7 @@ jobs:
       - name: Select a coherent Clang and libclang SDK
         run: |
           scripts/retry-timeout.sh 3 300 sudo apt-get update
-          scripts/retry-timeout.sh 3 600 sudo apt-get install -y --download-only clang-19 libclang-19-dev
+          scripts/retry-timeout.sh 3 300 sudo apt-get install -y --download-only clang-19 libclang-19-dev
           sudo apt-get install -y --no-download clang-19 libclang-19-dev
           {
             echo 'CC=/usr/bin/clang-19'
@@ -127,14 +127,14 @@ jobs:
         shell: bash
         run: |
           scripts/retry-timeout.sh 3 300 sudo apt-get update
-          scripts/retry-timeout.sh 3 600 sudo apt-get install -y --download-only ca-certificates curl gnupg
+          scripts/retry-timeout.sh 3 300 sudo apt-get install -y --download-only ca-certificates curl gnupg
           sudo apt-get install -y --no-download ca-certificates curl gnupg
           curl --fail --show-error --location --retry 3 --connect-timeout 30 --max-time 120 https://apt.llvm.org/llvm-snapshot.gpg.key -o /tmp/llvm-signing-key.asc
           gpg --dearmor --output /tmp/llvm-signing-key.gpg /tmp/llvm-signing-key.asc
           sudo install -m 0644 /tmp/llvm-signing-key.gpg /usr/share/keyrings/profiler-llvm.gpg
           echo 'deb [signed-by=/usr/share/keyrings/profiler-llvm.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-23 main' | sudo tee /etc/apt/sources.list.d/profiler-llvm.list
           scripts/retry-timeout.sh 3 300 sudo apt-get update
-          scripts/retry-timeout.sh 3 600 sudo apt-get install -y --download-only clang-23 libclang-23-dev
+          scripts/retry-timeout.sh 3 300 sudo apt-get install -y --download-only clang-23 libclang-23-dev
           sudo apt-get install -y --no-download clang-23 libclang-23-dev
           clang-23 --version
       - run: scripts/native-coverage.sh
@@ -167,7 +167,7 @@ jobs:
       - name: Select a coherent Clang and libclang SDK
         run: |
           scripts/retry-timeout.sh 3 300 sudo apt-get update
-          scripts/retry-timeout.sh 3 600 sudo apt-get install -y --download-only clang-19 libclang-19-dev
+          scripts/retry-timeout.sh 3 300 sudo apt-get install -y --download-only clang-19 libclang-19-dev
           sudo apt-get install -y --no-download clang-19 libclang-19-dev
           {
             echo 'CC=/usr/bin/clang-19'
@@ -420,7 +420,7 @@ jobs:
       - name: Select a coherent Clang and libclang SDK
         run: |
           scripts/retry-timeout.sh 3 300 sudo apt-get update
-          scripts/retry-timeout.sh 3 600 sudo apt-get install -y --download-only clang-19 libclang-19-dev
+          scripts/retry-timeout.sh 3 300 sudo apt-get install -y --download-only clang-19 libclang-19-dev
           sudo apt-get install -y --no-download clang-19 libclang-19-dev
           {
             echo 'CC=/usr/bin/clang-19'
@@ -521,7 +521,7 @@ jobs:
       - name: Select a coherent Clang and libclang SDK
         run: |
           scripts/retry-timeout.sh 3 300 sudo apt-get update
-          scripts/retry-timeout.sh 3 600 sudo apt-get install -y --download-only clang-19 libclang-19-dev
+          scripts/retry-timeout.sh 3 300 sudo apt-get install -y --download-only clang-19 libclang-19-dev
           sudo apt-get install -y --no-download clang-19 libclang-19-dev
           {
             echo 'CC=/usr/bin/clang-19'
