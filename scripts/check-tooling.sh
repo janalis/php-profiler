@@ -20,7 +20,8 @@ if [[ -n "$matches" ]]; then
   status=1
 fi
 # A package mirror can stall with no output: every apt-get that reaches the network in a workflow
-# runs under retry-timeout.sh, and an install that does not is one from the downloaded cache alone.
+# runs under retry-timeout.sh, each attempt long enough for a slow link since apt keeps what an
+# attempt fetched; an install outside it is one from the downloaded cache alone.
 matches=$(git grep -nIE "apt-get[[:space:]]+(update|(-[^[:space:]]+[[:space:]]+)*install)" -- .github/workflows \
   | grep -vE "retry-timeout\.sh [0-9]+ [0-9]+ sudo apt-get|apt-get install .*--no-download" || true)
 if [[ -n "$matches" ]]; then
