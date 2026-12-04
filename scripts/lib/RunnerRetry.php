@@ -78,6 +78,9 @@ final class RunnerRetry
     /** The title release.yml gives its run, followed by the quality run it continues. */
     public const string RELEASE_TITLE = 'release for quality run ';
 
+    /** The title runner-retry.yml gives its run, followed by the quality run it inspects. */
+    public const string RETRY_TITLE = 'runner-retry for quality run ';
+
     /**
      * The failed quality runs a sweep should hand to runner-retry, newest first. GitHub can drop
      * the completion event that starts the retry job, as during an Actions incident; the sweep
@@ -113,10 +116,11 @@ final class RunnerRetry
     }
 
     /**
-     * The main push runs that passed on a rerun, past the grace and within the window, newest
-     * first. runner-retry continues the release when such a run passes while it waits; one
-     * whose rerun outlasted that wait, or whose waiting job was lost, passes with nobody to
-     * continue it, and a sweep does so if nothing has since.
+     * The main push runs that passed, past the grace and within the window, newest first. A
+     * run's completion starts its release, and runner-retry continues it when a rerun passes
+     * while it waits. A rerun that outlasted that wait, a waiting job that was lost, a dropped
+     * completion event, or a pending release displaced in its concurrency group leaves the run
+     * with nobody to continue it, and a sweep does so.
      *
      * @param list<array<string, mixed>> $runs workflow runs, as the REST API lists them
      * @return list<array{id: int, head_sha: string, updated: int}>
@@ -133,8 +137,6 @@ final class RunnerRetry
                 || ($run['event'] ?? null) !== 'push'
                 || ($run['head_branch'] ?? null) !== 'main'
                 || !is_int($run['id'] ?? null)
-                || !is_int($run['run_attempt'] ?? null)
-                || $run['run_attempt'] < 2
                 || !is_string($run['head_sha'] ?? null)
                 || $updated === false
                 || ($now - $updated) < self::SWEEP_GRACE_SECONDS
@@ -172,8 +174,8 @@ final class RunnerRetry
     }
 
     /**
-     * Continues the release for the newest candidate at main's head, unless a release run has
-     * continued it since it passed, and returns how many errors there were: none or one. Only
+     * Continues the release for the newest candidate at main's head, unless releaseContinued()
+     * finds a release run for it, and returns how many errors there were: none or one. Only
      * main's head matters, since a newer commit's run releases from there; looking it up is
      * left until there is a candidate.
      *
@@ -217,23 +219,57 @@ final class RunnerRetry
     }
 
     /**
+     * The quality runs that a runner-retry run, as the REST API lists them, is queued or running
+     * for, by its title.
+     *
+     * @param list<array<string, mixed>> $retryRuns
+     * @return array<int, true>
+     */
+    public static function activeRetries(array $retryRuns): array
+    {
+        $active = [];
+        foreach ($retryRuns as $retry) {
+            $title = $retry['display_title'] ?? null;
+            if (
+                ($retry['status'] ?? 'completed') !== 'completed'
+                && is_string($title)
+                && preg_match('/\A' . preg_quote(self::RETRY_TITLE, '/') . '([1-9]\d*)\z/D', $title, $match)
+            ) {
+                $active[(int) $match[1]] = true;
+            }
+        }
+        return $active;
+    }
+
+    /**
      * Dispatches the retry job for each candidate that shouldRerun() holds for, so that a run
      * that failed for any other reason starts no job, and returns how many failed. A run deleted
      * since the listing is a warning; any other error, such as a refused dispatch, does not stop
      * the others and fails the sweep after them, so that it is seen.
      *
      * @param list<int> $candidates as sweepCandidates() gives them
+     * @param array<int, true> $active the runs a runner-retry run is queued or running for, as
+     *     activeRetries() gives them: a second dispatch would only wait behind the first
      * @param Closure(int): bool $needsRerun whether shouldRerun() holds for that run's last attempt
      * @param Closure(int): void $dispatch starts runner-retry for that quality run
      * @param Closure(string): void $print writes one line of the sweep's log
      */
-    public static function sweep(array $candidates, Closure $needsRerun, Closure $dispatch, Closure $print): int
-    {
+    public static function sweep(
+        array $candidates,
+        array $active,
+        Closure $needsRerun,
+        Closure $dispatch,
+        Closure $print,
+    ): int {
         if ($candidates === []) {
             $print('no failed quality run to sweep');
         }
         $failures = 0;
         foreach ($candidates as $runId) {
+            if (isset($active[$runId])) {
+                $print("quality run {$runId}: runner-retry already on it");
+                continue;
+            }
             try {
                 if (!$needsRerun($runId)) {
                     $print("quality run {$runId}: no rerun");
@@ -331,7 +367,8 @@ final class RunnerRetry
      * Events caused by the default token start no workflow, so a rerun's completion may not
      * reach this workflow or the release: this job waits for it, and continues the release
      * itself when a main push run passes on a rerun, as release-continuation does for
-     * dispatched runs. Returns what happened.
+     * dispatched runs. Returns what happened; a run or jobs response with nothing to inspect
+     * throws, as for a sweep, so the job fails where it can be seen.
      *
      * @param Closure(string): mixed $get GETs a repository API path
      * @param Closure(string): ?string $branchHead the branch's current head, null when gone
@@ -357,11 +394,11 @@ final class RunnerRetry
             $run = $get("actions/runs/{$runId}");
             $attempt = is_array($run) ? $run['run_attempt'] ?? null : null;
             if (!is_int($attempt)) {
-                return "quality run {$runId}: no attempt to inspect";
+                throw new \UnexpectedValueException("quality run {$runId}: no attempt to inspect");
             }
             $jobs = $get("actions/runs/{$runId}/attempts/{$attempt}/jobs?per_page=100");
             if (!is_array($jobs) || !is_array($jobs['jobs'] ?? null)) {
-                return "quality run {$runId} attempt {$attempt}: no jobs to inspect";
+                throw new \UnexpectedValueException("quality run {$runId} attempt {$attempt}: no jobs to inspect");
             }
             if (!self::shouldRerun(
                 $run,

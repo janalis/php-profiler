@@ -48,10 +48,20 @@ return [
                     "      - run: scripts/retry-timeout.sh 3 600 sudo apt-get update\n",
                     1,
                 ],
+                '.github/workflows/background.yml' => [
+                    "      - run: sudo scripts/retry-timeout.sh 3 600 apt-get update & sudo apt-get install -y x\n",
+                    1,
+                ],
+                '.github/workflows/continued.yml' => [
+                    "        run: |\n          sudo apt-get \\\n            install -y x\n",
+                    1,
+                ],
+                '.github/workflows/satisfy.yml' => ["      - run: sudo apt-get satisfy -y 'x (>= 1)'\n", 1],
                 '.github/workflows/bounded.yml' => [
                     "      - run: sudo scripts/retry-timeout.sh 3 600 apt-get update\n"
                         . "      - run: sudo scripts/retry-timeout.sh 3 900 apt-get install -y --download-only x\n"
-                        . "      - run: sudo apt-get install -y --no-download x\n",
+                        . "      - run: sudo apt-get install -y --no-download x\n"
+                        . "        run: |\n          sudo scripts/retry-timeout.sh 3 600 \\\n            apt-get update\n",
                     0,
                 ],
             ];
