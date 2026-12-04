@@ -181,8 +181,25 @@ return [
             'conclusion' => 'failure',
         ];
         same(false, RunnerRetry::needsRerun(7, RETRY_REPOSITORY, $get($run, $failed), $head));
-        same(false, RunnerRetry::needsRerun(7, RETRY_REPOSITORY, $get($run, ['message' => 'x']), $head));
-        same(false, RunnerRetry::needsRerun(7, RETRY_REPOSITORY, $get(['id' => 7], $unassigned), $head));
+        // A response with nothing to inspect is an error the sweep reports, not a run to skip.
+        same(
+            'no jobs to inspect',
+            throws(UnexpectedValueException::class, static fn() => RunnerRetry::needsRerun(
+                7,
+                RETRY_REPOSITORY,
+                $get($run, ['message' => 'x']),
+                $head,
+            ))->getMessage(),
+        );
+        same(
+            'no attempt to inspect',
+            throws(UnexpectedValueException::class, static fn() => RunnerRetry::needsRerun(
+                7,
+                RETRY_REPOSITORY,
+                $get(['id' => 7], $unassigned),
+                $head,
+            ))->getMessage(),
+        );
     },
     'a sweep continues the release of a main run that passed on a rerun' => static function (): void {
         $now = 1_800_000_000;
@@ -213,20 +230,23 @@ return [
             ],
             RunnerRetry::continuationCandidates($runs, $now),
         );
-        // A skipped release run, or one from before the run passed, continued nothing.
+        // A release continued a run when it names it and was neither skipped nor cancelled.
         $passedAt = $now - 1000;
-        $release = static fn(int $at, ?string $conclusion): array => [
-            'created_at' => gmdate('Y-m-d\TH:i:s\Z', $at),
+        $release = static fn(int $runId, ?string $conclusion): array => [
+            'display_title' => RunnerRetry::RELEASE_TITLE . $runId,
             'conclusion' => $conclusion,
         ];
-        same(false, RunnerRetry::releaseContinued([], $passedAt));
+        same('release for quality run 3', $release(3, null)['display_title']);
+        same(false, RunnerRetry::releaseContinued([], 3));
         same(false, RunnerRetry::releaseContinued([
-            $release($passedAt + 30, 'skipped'),
-            $release($passedAt - 600, 'success'),
-        ], $passedAt));
-        same(true, RunnerRetry::releaseContinued([$release($passedAt + 30, null)], $passedAt));
-        same(true, RunnerRetry::releaseContinued([$release($passedAt - 30, 'failure')], $passedAt));
-        same(false, RunnerRetry::releaseContinued([$release($passedAt + 30, 'cancelled')], $passedAt));
+            $release(3, 'skipped'),
+            $release(3, 'cancelled'),
+            $release(4, 'success'),
+            $release(33, 'success'),
+            ['display_title' => 'automatic-alpha-release', 'conclusion' => 'success'],
+        ], 3));
+        same(true, RunnerRetry::releaseContinued([$release(3, null)], 3));
+        same(true, RunnerRetry::releaseContinued([$release(4, 'success'), $release(3, 'failure')], 3));
         // Only the newest run at main's head is released, once, unless a release continued it.
         $continue = static function (array $candidates, Closure $head, Closure $releases): array {
             $lines = [];
@@ -256,8 +276,14 @@ return [
             static fn(string $sha): array => [],
         ));
         same([0, [], []], $continue($candidates, $head, static fn(string $sha): array => [
-            $release($passedAt + 15, 'success'),
+            $release(3, 'success'),
         ]));
+        // A release for another run at the same commit continued nothing of this one.
+        same([0, [3], ['quality run 3: passed on a rerun; release continued']], $continue(
+            $candidates,
+            $head,
+            static fn(string $sha): array => [$release(2, 'success'), $release(5, 'success')],
+        ));
         same([0, [], []], $continue([$candidates[0]], $head, static fn(string $sha): array => []));
         // No candidate needs no lookup; a failed lookup is an error, not a newer commit.
         same(

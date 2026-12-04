@@ -1,4 +1,7 @@
 name: automatic-alpha-release
+# The quality run in the title lets runner-retry-sweep tell which run a release continued: every
+# release run, whatever its trigger, is listed at main's head commit.
+run-name: release for quality run ${{ inputs.quality_run_id || github.event.workflow_run.id }}
 on:
   workflow_dispatch:
     inputs:
@@ -11,9 +14,6 @@ on:
     types: [completed]
 permissions:
   contents: read
-concurrency:
-  group: alpha-release
-  cancel-in-progress: false
 jobs:
   release:
     if: >-
@@ -25,6 +25,11 @@ jobs:
        (startsWith(github.event.workflow_run.head_branch, 'release/') &&
         github.event.workflow_run.event == 'workflow_dispatch' &&
         github.event.workflow_run.actor.login == 'github-actions[bot]')))
+    # On the job, not the workflow: a run whose job is skipped, as for every pull request
+    # run's completion, never joins the group, so it cannot displace a pending release.
+    concurrency:
+      group: alpha-release
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     permissions:
       contents: write
