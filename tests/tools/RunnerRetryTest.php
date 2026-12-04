@@ -184,6 +184,83 @@ return [
         same(false, RunnerRetry::needsRerun(7, RETRY_REPOSITORY, $get($run, ['message' => 'x']), $head));
         same(false, RunnerRetry::needsRerun(7, RETRY_REPOSITORY, $get(['id' => 7], $unassigned), $head));
     },
+    'a sweep continues the release of a main run that passed on a rerun' => static function (): void {
+        $now = 1_800_000_000;
+        $at = static fn(int $ago): string => gmdate('Y-m-d\TH:i:s\Z', $now - $ago);
+        $grace = RunnerRetry::SWEEP_GRACE_SECONDS;
+        $passed = static fn(array $changes): array => retryRun([
+            'conclusion' => 'success',
+            'event' => 'push',
+            'run_attempt' => 2,
+            'updated_at' => $at($grace + 60),
+            ...$changes,
+        ]);
+        $runs = [
+            $passed(['id' => 1, 'updated_at' => $at($grace + 600)]),
+            $passed(['id' => 2]),
+            $passed(['id' => 3, 'run_attempt' => 1]),
+            $passed(['id' => 4, 'head_branch' => 'topic']),
+            $passed(['id' => 5, 'event' => 'pull_request']),
+            $passed(['id' => 6, 'updated_at' => $at($grace - 60)]),
+            $passed(['id' => 7, 'updated_at' => $at(RunnerRetry::SWEEP_WINDOW_SECONDS + 60)]),
+            $passed(['id' => 8, 'conclusion' => 'failure']),
+            $passed(['id' => 9, 'head_sha' => null]),
+        ];
+        same(
+            [
+                ['id' => 2, 'head_sha' => RETRY_SHA, 'updated' => $now - $grace - 60],
+                ['id' => 1, 'head_sha' => RETRY_SHA, 'updated' => $now - $grace - 600],
+            ],
+            RunnerRetry::continuationCandidates($runs, $now),
+        );
+        // A skipped release run, or one from before the run passed, continued nothing.
+        $passedAt = $now - 1000;
+        $release = static fn(int $at, ?string $conclusion): array => [
+            'created_at' => gmdate('Y-m-d\TH:i:s\Z', $at),
+            'conclusion' => $conclusion,
+        ];
+        same(false, RunnerRetry::releaseContinued([], $passedAt));
+        same(false, RunnerRetry::releaseContinued([
+            $release($passedAt + 30, 'skipped'),
+            $release($passedAt - 600, 'success'),
+        ], $passedAt));
+        same(true, RunnerRetry::releaseContinued([$release($passedAt + 30, null)], $passedAt));
+        same(true, RunnerRetry::releaseContinued([$release($passedAt - 30, 'failure')], $passedAt));
+        // Only a run still at main's head and not yet continued is released; errors count.
+        $lines = [];
+        $continued = [];
+        $failures = RunnerRetry::continueReleases(
+            [
+                ['id' => 4, 'head_sha' => 'old', 'updated' => $passedAt],
+                ['id' => 3, 'head_sha' => 'done', 'updated' => $passedAt],
+                ['id' => 2, 'head_sha' => 'head', 'updated' => $passedAt],
+                ['id' => 1, 'head_sha' => 'broken', 'updated' => $passedAt],
+            ],
+            static fn(): string => 'head',
+            static fn(string $sha): array => $sha === 'done' ? [$release($passedAt + 5, 'success')] : [],
+            static function (int $runId) use (&$continued): void {
+                $continued[] = $runId;
+            },
+            static function (string $line) use (&$lines): void {
+                $lines[] = $line;
+            },
+        );
+        same([0, [2]], [$failures, $continued]);
+        same(['quality run 2: passed on a rerun; release continued'], $lines);
+        $lines = [];
+        $failures = RunnerRetry::continueReleases(
+            [['id' => 2, 'head_sha' => 'head', 'updated' => $passedAt]],
+            static fn(): string => 'head',
+            static fn(string $sha): array => [],
+            static function (int $runId): void {
+                throw new RuntimeException('dispatch refused');
+            },
+            static function (string $line) use (&$lines): void {
+                $lines[] = $line;
+            },
+        );
+        same([1, ['::error::quality run 2: dispatch refused']], [$failures, $lines]);
+    },
     'listed runs are split at line feeds alone' => static function (): void {
         // 😅 and ą end in byte 0x85, which an unanchored \R takes for a line break.
         $first = json_encode(['id' => 1, 'display_title' => 'fix 😅 ą'], JSON_UNESCAPED_UNICODE);

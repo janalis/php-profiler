@@ -43,6 +43,18 @@ $branchHead = static function (string $branch) use ($repository): ?string {
     ]);
     return $result['status'] === 0 ? trim($result['stdout']) : null;
 };
+$continueRelease = static fn(int $runId) => Process::check([
+    'gh',
+    'workflow',
+    'run',
+    'release.yml',
+    '--repo',
+    $repository,
+    '--ref',
+    'main',
+    '-f',
+    "quality_run_id={$runId}",
+]);
 if (!$sweep) {
     $runId = (int) $positionals[1];
     // A run deleted since a sweep inspected it, before this job ran, is nothing to retry.
@@ -74,18 +86,7 @@ if (!$sweep) {
             }
             throw new ProcessFailedStatus($command, $result['status'] ?? -1, $result['stderr']);
         },
-        static fn() => Process::check([
-            'gh',
-            'workflow',
-            'run',
-            'release.yml',
-            '--repo',
-            $repository,
-            '--ref',
-            'main',
-            '-f',
-            "quality_run_id={$runId}",
-        ]),
+        static fn() => $continueRelease($runId),
         static fn(int $seconds) => sleep($seconds),
     );
     echo $outcome, "\n";
@@ -113,6 +114,9 @@ if ($runs === [] && $skipped > 0) {
     echo "::error::the listing of failed quality runs held no run\n";
     exit(1);
 }
+$print = static function (string $line): void {
+    echo $line, "\n";
+};
 $failures = RunnerRetry::sweep(
     RunnerRetry::sweepCandidates($runs, time()),
     static fn(int $runId): bool => RunnerRetry::needsRerun($runId, $repository, $get, $branchHead),
@@ -129,8 +133,33 @@ $failures = RunnerRetry::sweep(
         '-f',
         "quality_run_id={$runId}",
     ]),
-    static function (string $line): void {
-        echo $line, "\n";
-    },
+    $print,
+);
+// Main push runs that passed on a rerun, whose release may have been left to nobody.
+$passed = RunnerRetry::listedRuns(Process::output([
+    'gh',
+    'api',
+    '--paginate',
+    '--jq',
+    '.workflow_runs[] | {id, name, status, conclusion, run_attempt, updated_at, event, head_branch, head_sha}',
+    "repos/{$repository}/actions/workflows/ci.yml/runs?status=success&event=push&branch=main&per_page=100&created=%3E%3D"
+        . gmdate('Y-m-d\TH:i:s\Z', time() - (2 * RunnerRetry::SWEEP_WINDOW_SECONDS)),
+]));
+if ($passed['skipped'] > 0) {
+    echo "::warning::{$passed['skipped']} listed line(s) held no passed run and were skipped\n";
+}
+$failures += RunnerRetry::continueReleases(
+    RunnerRetry::continuationCandidates($passed['runs'], time()),
+    static fn(): ?string => $branchHead('main'),
+    static fn(string $sha): array => RunnerRetry::listedRuns(Process::output([
+        'gh',
+        'api',
+        '--paginate',
+        '--jq',
+        '.workflow_runs[] | {id, created_at, conclusion}',
+        "repos/{$repository}/actions/workflows/release.yml/runs?per_page=100&head_sha={$sha}",
+    ]))['runs'],
+    $continueRelease,
+    $print,
 );
 exit($failures === 0 ? 0 : 1);

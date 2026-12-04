@@ -3,7 +3,8 @@ name: runner-retry-sweep
 # leaving a run whose jobs never got a runner failed with no rerun. Once runner-retry would long
 # have rerun such a run, this sweep dispatches runner-retry for it, which reruns it under the same
 # rules and waits for it in the run's own concurrency group; a run already rerun, or one that
-# failed for any other reason, is left alone. GitHub's scheduler is best effort and can skip a
+# failed for any other reason, is left alone. A main push run that passed on a rerun nobody was
+# still waiting for gets its release continued. GitHub's scheduler is best effort and can skip a
 # cron for hours, so each new quality run also starts a sweep: any push or pull request on the
 # repository's own branches picks up earlier failures; a fork's pull request starts none. Both
 # events run this file from the default branch, so no pull request's code runs with the write
