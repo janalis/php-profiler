@@ -187,7 +187,8 @@ final class RunnerRetry
      * main's head matters, since a newer commit's run releases from there; looking it up is
      * left until there is a candidate. While another release run is pending in the release's
      * concurrency group, the dispatch waits for a later sweep: the group keeps one pending run,
-     * and a new one would displace it. One that is queued or running is ahead in the group, and
+     * and a new one would displace it. GitHub reports a run whose job waits in a job-level group
+     * as pending, as measured on 2026-12-06. One that is queued or running is ahead in the group, and
      * a dispatch only waits behind it.
      *
      * @param list<array{id: int, head_sha: string, updated: int}> $candidates as
@@ -273,6 +274,8 @@ final class RunnerRetry
      *     activeRetries() gives them: a second dispatch would only wait behind the first
      * @param Closure(int): bool $needsRerun whether shouldRerun() holds for that run's last attempt
      * @param Closure(int): void $dispatch starts runner-retry for that quality run
+     * @param Closure(int): bool $deleted whether the run's own lookup says it is gone, as
+     *     runDeleted() tells: a 404 from another call says nothing about the run
      * @param Closure(string): void $print writes one line of the sweep's log
      */
     public static function sweep(
@@ -280,6 +283,7 @@ final class RunnerRetry
         array $active,
         Closure $needsRerun,
         Closure $dispatch,
+        Closure $deleted,
         Closure $print,
     ): int {
         if ($candidates === []) {
@@ -300,7 +304,7 @@ final class RunnerRetry
                 $print("quality run {$runId}: handed to runner-retry");
             } catch (\Throwable $error) {
                 $message = self::annotation("quality run {$runId}: {$error->getMessage()}");
-                if (self::runGone($error->getMessage())) {
+                if (self::runGone($error->getMessage()) && $deleted($runId)) {
                     $print("::warning::{$message}");
                 } else {
                     $print("::error::{$message}");
@@ -330,6 +334,63 @@ final class RunnerRetry
             throw new \UnexpectedValueException('no jobs to inspect');
         }
         return self::shouldRerun($run, $jobs['jobs'], $repository, $branchHead((string) ($run['head_branch'] ?? '')));
+    }
+
+    /**
+     * Whether run $runId is gone: its own lookup answers 404 or 410. Only that lookup tells, as
+     * a 404 from another call, such as for its jobs, can mean something else.
+     *
+     * @param Closure(string): array{status: ?int, stdout: string, stderr: string} $api runs
+     *     `gh api` on a repository path
+     */
+    public static function runDeleted(int $runId, Closure $api): bool
+    {
+        $lookup = $api("actions/runs/{$runId}");
+        return $lookup['status'] !== 0 && self::runGone($lookup['stderr']);
+    }
+
+    /**
+     * Whether a release run's job started a step: one that did not was displaced in its
+     * concurrency group before it ran. A release run deleted since it was listed did not start
+     * anything that would hold a dispatch back. Any other failure throws.
+     *
+     * @param Closure(string): array{status: ?int, stdout: string, stderr: string} $api runs
+     *     `gh api` on a repository path
+     */
+    public static function releaseStarted(int $releaseRunId, Closure $api): bool
+    {
+        $result = $api("actions/runs/{$releaseRunId}/jobs?per_page=100");
+        if ($result['status'] !== 0) {
+            if (self::runGone($result['stderr']) && self::runDeleted($releaseRunId, $api)) {
+                return false;
+            }
+            throw new \RuntimeException("release run {$releaseRunId}: " . trim($result['stderr']));
+        }
+        $jobs = json_decode($result['stdout'], true, flags: JSON_THROW_ON_ERROR);
+        if (!is_array($jobs) || !is_array($jobs['jobs'] ?? null)) {
+            throw new \UnexpectedValueException("release run {$releaseRunId}: no jobs to inspect");
+        }
+        foreach ($jobs['jobs'] as $job) {
+            if (is_array($job) && is_array($job['steps'] ?? null) && $job['steps'] !== []) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The release runs in a listing, as listedRuns() reads it. A line that holds no run throws:
+     * a broken listing must not read as no release, which would dispatch one.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function releaseRuns(string $output): array
+    {
+        ['runs' => $runs, 'skipped' => $skipped] = self::listedRuns($output);
+        if ($skipped > 0) {
+            throw new \UnexpectedValueException("{$skipped} line(s) of the listing of release runs held no run");
+        }
+        return $runs;
     }
 
     /**
