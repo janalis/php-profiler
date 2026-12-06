@@ -151,21 +151,28 @@ final class RunnerRetry
     }
 
     /**
-     * Whether a release run has continued that quality run: runner-retry's dispatch, or the
-     * completion event of a rerun by a person. The release names its quality run in its title,
-     * since every release run is listed at main's head commit, whatever it was for. A skipped
-     * release run is a failed attempt's completion, which continued nothing, and a cancelled one
-     * was displaced in the release's concurrency group before it ran. A failed one did run, and
-     * is left to a person.
+     * Whether a release run has continued that quality run: its own completion's, runner-retry's
+     * dispatch, or a person's. The release names its quality run in its title, since every
+     * release run is listed at main's head commit, whatever it was for. One that is queued or
+     * running will continue it. A skipped one is a failed attempt's completion, which continued
+     * nothing. A cancelled one whose job never started was displaced in the release's
+     * concurrency group; one cancelled once started was stopped by a person, whose choice
+     * stands. A failed one did run, and is left to a person.
      *
      * @param list<array<string, mixed>> $releaseRuns
+     * @param Closure(int): bool $started whether that release run's job started a step
      */
-    public static function releaseContinued(array $releaseRuns, int $runId): bool
+    public static function releaseContinued(array $releaseRuns, int $runId, Closure $started): bool
     {
         foreach ($releaseRuns as $release) {
+            if (($release['display_title'] ?? null) !== self::RELEASE_TITLE . $runId) {
+                continue;
+            }
+            $conclusion = $release['conclusion'] ?? null;
             if (
-                ($release['display_title'] ?? null) === self::RELEASE_TITLE . $runId
-                && !in_array($release['conclusion'] ?? null, ['skipped', 'cancelled'], true)
+                ($release['status'] ?? null) !== 'completed'
+                || !in_array($conclusion, ['skipped', 'cancelled'], true)
+                || $conclusion === 'cancelled' && is_int($release['id'] ?? null) && $started($release['id'])
             ) {
                 return true;
             }
@@ -177,12 +184,15 @@ final class RunnerRetry
      * Continues the release for the newest candidate at main's head, unless releaseContinued()
      * finds a release run for it, and returns how many errors there were: none or one. Only
      * main's head matters, since a newer commit's run releases from there; looking it up is
-     * left until there is a candidate.
+     * left until there is a candidate. While another release run is queued or running, the
+     * dispatch waits for a later sweep: the release's concurrency group keeps one waiting run,
+     * and a new one would displace it.
      *
      * @param list<array{id: int, head_sha: string, updated: int}> $candidates as
      *     continuationCandidates() gives them
      * @param Closure(): string $mainHead main's current head; throws when it cannot be read
-     * @param Closure(string): list<array<string, mixed>> $releaseRuns the release runs for a commit
+     * @param Closure(): list<array<string, mixed>> $releaseRuns the release runs of the last day
+     * @param Closure(int): bool $started whether that release run's job started a step
      * @param Closure(int): void $continueRelease dispatches the release for that quality run
      * @param Closure(string): void $print writes one line of the sweep's log
      */
@@ -190,6 +200,7 @@ final class RunnerRetry
         array $candidates,
         Closure $mainHead,
         Closure $releaseRuns,
+        Closure $started,
         Closure $continueRelease,
         Closure $print,
     ): int {
@@ -204,10 +215,20 @@ final class RunnerRetry
                     continue;
                 }
                 $runId = $candidate['id'];
-                if (!self::releaseContinued($releaseRuns($head), $runId)) {
-                    $continueRelease($runId);
-                    $print("quality run {$runId}: passed on a rerun; release continued");
+                $releases = $releaseRuns();
+                if (self::releaseContinued($releases, $runId, $started)) {
+                    break;
                 }
+                foreach ($releases as $release) {
+                    if (($release['status'] ?? 'completed') !== 'completed') {
+                        $print(
+                            "quality run {$runId}: release left for a later sweep, another one is queued or running",
+                        );
+                        break 2;
+                    }
+                }
+                $continueRelease($runId);
+                $print("quality run {$runId}: passed; release continued");
                 break;
             }
         } catch (\Throwable $error) {

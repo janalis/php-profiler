@@ -263,31 +263,43 @@ return [
             ],
             RunnerRetry::continuationCandidates($runs, $now),
         );
-        // A release continued a run when it names it and was neither skipped nor cancelled.
+        // A release continued a run when it names it and is queued, running or ran.
         $passedAt = $now - 1000;
-        $release = static fn(int $runId, ?string $conclusion): array => [
+        $release = static fn(int $runId, ?string $conclusion, int $id = 50): array => [
+            'id' => $id,
             'display_title' => RunnerRetry::RELEASE_TITLE . $runId,
+            'status' => $conclusion === null ? 'in_progress' : 'completed',
             'conclusion' => $conclusion,
         ];
+        // Release run 51 was cancelled once its job had started; 50 was displaced before.
+        $started = static fn(int $releaseRunId): bool => $releaseRunId === 51;
+        $never = static fn(int $releaseRunId): bool => throw new LogicException("inspected {$releaseRunId}");
         same('release for quality run 3', $release(3, null)['display_title']);
-        same(false, RunnerRetry::releaseContinued([], 3));
-        same(false, RunnerRetry::releaseContinued([
-            $release(3, 'skipped'),
-            $release(3, 'cancelled'),
-            $release(4, 'success'),
-            $release(33, 'success'),
-            ['display_title' => 'automatic-alpha-release', 'conclusion' => 'success'],
-        ], 3));
-        same(true, RunnerRetry::releaseContinued([$release(3, null)], 3));
-        same(true, RunnerRetry::releaseContinued([$release(4, 'success'), $release(3, 'failure')], 3));
-        // Only the newest run at main's head is released, once, unless a release continued it.
-        $continue = static function (array $candidates, Closure $head, Closure $releases): array {
+        same(false, RunnerRetry::releaseContinued([], 3, $never));
+        same(false, RunnerRetry::releaseContinued(
+            [
+                $release(3, 'skipped'),
+                $release(3, 'cancelled', 50),
+                $release(4, 'success'),
+                $release(33, 'success'),
+                ['display_title' => 'automatic-alpha-release', 'status' => 'completed', 'conclusion' => 'success'],
+            ],
+            3,
+            $started,
+        ));
+        same(true, RunnerRetry::releaseContinued([$release(3, null)], 3, $never));
+        same(true, RunnerRetry::releaseContinued([$release(4, 'success'), $release(3, 'failure')], 3, $never));
+        same(true, RunnerRetry::releaseContinued([$release(3, 'cancelled', 51)], 3, $started));
+        // Only the newest run at main's head is released, once, unless a release continued it,
+        // and not while another release is queued or running.
+        $continue = static function (array $candidates, Closure $head, Closure $releases) use ($started): array {
             $lines = [];
             $continued = [];
             $failures = RunnerRetry::continueReleases(
                 $candidates,
                 $head,
                 $releases,
+                $started,
                 static function (int $runId) use (&$continued): void {
                     $continued[] = $runId;
                 },
@@ -303,21 +315,27 @@ return [
             ['id' => 2, 'head_sha' => 'head', 'updated' => $passedAt],
         ];
         $head = static fn(): string => 'head';
-        same([0, [3], ['quality run 3: passed on a rerun; release continued']], $continue(
+        same([0, [3], ['quality run 3: passed; release continued']], $continue(
             $candidates,
             $head,
-            static fn(string $sha): array => [],
+            static fn(): array => [],
         ));
-        same([0, [], []], $continue($candidates, $head, static fn(string $sha): array => [
-            $release(3, 'success'),
-        ]));
-        // A release for another run at the same commit continued nothing of this one.
-        same([0, [3], ['quality run 3: passed on a rerun; release continued']], $continue(
+        same([0, [], []], $continue($candidates, $head, static fn(): array => [$release(3, 'success')]));
+        // A release for another run continued nothing of this one; a displaced one neither.
+        same([0, [3], ['quality run 3: passed; release continued']], $continue(
             $candidates,
             $head,
-            static fn(string $sha): array => [$release(2, 'success'), $release(5, 'success')],
+            static fn(): array => [$release(2, 'success'), $release(5, 'success'), $release(3, 'cancelled', 50)],
         ));
-        same([0, [], []], $continue([$candidates[0]], $head, static fn(string $sha): array => []));
+        // A release a person cancelled once it ran stays cancelled.
+        same([0, [], []], $continue($candidates, $head, static fn(): array => [$release(3, 'cancelled', 51)]));
+        // Another queued or running release would be displaced by a dispatch: a later sweep does it.
+        same([0, [], ['quality run 3: release left for a later sweep, another one is queued or running']], $continue(
+            $candidates,
+            $head,
+            static fn(): array => [$release(8, null), $release(3, 'cancelled', 50)],
+        ));
+        same([0, [], []], $continue([$candidates[0]], $head, static fn(): array => []));
         // No candidate needs no lookup; a failed lookup is an error, not a newer commit.
         same(
             [0, [], []],
@@ -333,11 +351,7 @@ return [
         );
         same(
             [1, [], ['::error::quality run 3: listing refused']],
-            $continue(
-                $candidates,
-                $head,
-                static fn(string $sha): array => throw new RuntimeException('listing refused'),
-            ),
+            $continue($candidates, $head, static fn(): array => throw new RuntimeException('listing refused')),
         );
     },
     'listed runs are split at line feeds alone' => static function (): void {

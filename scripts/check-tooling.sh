@@ -24,11 +24,17 @@ fi
 # what an attempt fetched, and as root, so that its timeout can stop apt itself and not only sudo.
 # An install outside it is one from the downloaded cache alone. Lines continued with a backslash
 # are joined, each command of a line counts on its own, and options may come anywhere.
-# /dev/null stands in for the files when there are none, so awk never reads its input.
+# A tracked file deleted from the working tree is skipped, as git grep would; /dev/null stands
+# in for the files when there are none, so awk never reads its input.
+workflows=()
+while IFS= read -r -d '' workflow; do
+  if [[ -f "$workflow" ]]; then workflows+=("$workflow"); fi
+done < <(git ls-files -z .github/workflows)
 # shellcheck disable=SC2016 # The awk program's $ are awk's own.
-matches=$(git ls-files -z .github/workflows | xargs -0 awk '
+matches=$(awk '
     FNR == 1 { joined = "" }
     {
+      if (joined == "") start = FNR
       text = joined $0
       if (text ~ /\\$/) {
         joined = substr(text, 1, length(text) - 1) " "
@@ -46,10 +52,10 @@ matches=$(git ls-files -z .github/workflows | xargs -0 awk '
         if (words !~ /(^|[[:space:]])(update|install|upgrade|dist-upgrade|full-upgrade|dselect-upgrade|build-dep|source|download|satisfy|changelog)([[:space:]]|$)/) continue
         if (command ~ /^[[:space:]]*sudo[[:space:]]+scripts\/retry-timeout\.sh[[:space:]]+[0-9]+[[:space:]]+[0-9]+[[:space:]]+apt-get[[:space:]]/) continue
         if (words ~ /(^|[[:space:]])install([[:space:]]|$)/ && words ~ /(^|[[:space:]])--no-download([[:space:]]|$)/) continue
-        print FILENAME ":" FNR ": " line
+        print FILENAME ":" start ": " line
         next
       }
-    }' /dev/null)
+    }' /dev/null ${workflows[@]+"${workflows[@]}"})
 if [[ -n "$matches" ]]; then
   printf 'apt-get reaches the network without sudo retry-timeout.sh:\n%s\n' "$matches" >&2
   status=1

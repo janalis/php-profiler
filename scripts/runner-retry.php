@@ -90,8 +90,17 @@ if (!$sweep) {
             static fn() => $continueRelease($runId),
             static fn(int $seconds) => sleep($seconds),
         );
-    } catch (UnexpectedValueException $error) {
-        echo '::error::', RunnerRetry::annotation($error->getMessage()), "\n";
+    } catch (Throwable $error) {
+        // A run deleted while the job waited for its rerun is nothing left to retry.
+        $message = $error->getMessage();
+        $message = RunnerRetry::annotation(
+            str_starts_with($message, "quality run {$runId}") ? $message : "quality run {$runId}: {$message}",
+        );
+        if (RunnerRetry::runGone($message)) {
+            echo "::warning::{$message}\n";
+            exit(0);
+        }
+        echo "::error::{$message}\n";
         exit(1);
     }
     echo $outcome, "\n";
@@ -145,10 +154,11 @@ $runs = $listing(
 );
 // runner-retry runs of the same day: a failed run that one is queued or running for is left to it.
 $retries = $listing('runner-retry runs', 'runner-retry.yml', '', 'id, status, display_title');
-if ($runs !== null && $retries !== null) {
+// Without that listing a run may be dispatched twice, which only waits behind the first.
+if ($runs !== null) {
     $failures += RunnerRetry::sweep(
         RunnerRetry::sweepCandidates($runs, time()),
-        RunnerRetry::activeRetries($retries),
+        RunnerRetry::activeRetries($retries ?? []),
         static fn(int $runId): bool => RunnerRetry::needsRerun($runId, $repository, $get, $branchHead),
         // A dispatch by the default token still starts the workflow, unlike its other events.
         static fn(int $runId) => Process::check([
@@ -166,7 +176,7 @@ if ($runs !== null && $retries !== null) {
         $print,
     );
 }
-// Main push runs that passed on a rerun, whose release may have been left to nobody.
+// Main push runs that passed, whose release may have been left to nobody.
 $passed = $listing(
     'passed main runs',
     'ci.yml',
@@ -182,14 +192,27 @@ $failures += RunnerRetry::continueReleases(
         }
         return $head;
     },
-    static fn(string $sha): array => RunnerRetry::listedRuns(Process::output([
+    static fn(): array => RunnerRetry::listedRuns(Process::output([
         'gh',
         'api',
         '--paginate',
         '--jq',
-        '.workflow_runs[] | {id, display_title, conclusion}',
-        "repos/{$repository}/actions/workflows/release.yml/runs?per_page=100&head_sha={$sha}",
+        '.workflow_runs[] | {id, display_title, status, conclusion}',
+        "repos/{$repository}/actions/workflows/release.yml/runs?per_page=100&created=%3E%3D"
+            . gmdate('Y-m-d\TH:i:s\Z', time() - (2 * RunnerRetry::SWEEP_WINDOW_SECONDS)),
     ]))['runs'],
+    static function (int $releaseRunId) use ($get): bool {
+        $jobs = $get("actions/runs/{$releaseRunId}/jobs?per_page=100");
+        if (!is_array($jobs) || !is_array($jobs['jobs'] ?? null)) {
+            throw new UnexpectedValueException("release run {$releaseRunId}: no jobs to inspect");
+        }
+        foreach ($jobs['jobs'] as $job) {
+            if (is_array($job) && is_array($job['steps'] ?? null) && $job['steps'] !== []) {
+                return true;
+            }
+        }
+        return false;
+    },
     $continueRelease,
     $print,
 );
