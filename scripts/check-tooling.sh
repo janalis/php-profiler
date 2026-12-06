@@ -26,8 +26,9 @@ fi
 # are joined, each command of a line counts on its own, and options may come anywhere.
 # A tracked file deleted from the working tree is skipped, as git grep would; /dev/null stands
 # in for the files when there are none, so awk never reads its input. The list is read in full
-# first, so that a failure to list stops the check rather than passing it empty.
-listed=$(git -c core.quotePath=false ls-files .github/workflows)
+# first, so that a failure to list stops the check rather than passing it empty, and unquoted,
+# so that a name with a quote, a backslash or a tab is checked as it is.
+listed=$(git ls-files -z .github/workflows | tr '\0' '\n')
 workflows=()
 while IFS= read -r workflow; do
   if [[ -n "$workflow" && -f "$workflow" ]]; then workflows+=("$workflow"); fi

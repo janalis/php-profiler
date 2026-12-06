@@ -39,6 +39,7 @@ return [
                 '.github/dependabot.yml' => ["  - package-ecosystem: pi{$py[0]}\n", 1],
                 'quoted/dependabot.yml' => ["  - package-ecosystem: \"pi{$py[0]}\"\n", 1],
                 'other/dependabot.yml' => ["  - package-ecosystem: composer\n", 0],
+                '.github/workflows/quoted"name.yml' => ["      - run: sudo apt-get update\n", 1],
                 '.github/workflows/plain.yml' => ["      - run: sudo apt-get -q update\n", 1],
                 '.github/workflows/chained.yml' => [
                     "      - run: sudo scripts/retry-timeout.sh 3 600 apt-get update && sudo apt-get install -y x\n",

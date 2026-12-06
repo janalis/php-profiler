@@ -118,12 +118,14 @@ return [
             $lines = [];
             $dispatched = [];
             $failures = RunnerRetry::sweep(
-                [6, 5, 4, 3, 2, 1],
+                [7, 6, 5, 4, 3, 2, 1],
                 // Run 6 already has a runner-retry run queued or running: it is not inspected.
                 [6 => true, 99 => true],
                 static function (int $runId): bool {
-                    // Run 4 failed for another reason; run 5 is gone; run 3's inspection fails.
+                    // Run 4 failed for another reason; run 5 is gone; run 3's inspection fails;
+                    // run 7's jobs answer 404 while the run itself is still there.
                     return match ($runId) {
+                        7 => throw new RuntimeException('gh exited with status 1: gh: Not Found (HTTP 404)'),
                         6 => throw new LogicException('run 6 inspected'),
                         5 => throw new RuntimeException('gh exited with status 1: gh: Not Found (HTTP 404)'),
                         3 => throw new RuntimeException('gh exited with status 1: gh: Server Error (HTTP 502)'),
@@ -137,13 +139,15 @@ return [
                         throw new RuntimeException("gh exited with status 1: gh: refused 100%\n(HTTP 403)");
                     }
                 },
+                static fn(int $runId): bool => $runId === 5,
                 static function (string $line) use (&$lines): void {
                     $lines[] = $line;
                 },
             );
-            same(2, $failures);
+            same(3, $failures);
             same([2, 1], $dispatched);
             same([
+                '::error::quality run 7: gh exited with status 1: gh: Not Found (HTTP 404)',
                 'quality run 6: runner-retry already on it',
                 '::warning::quality run 5: gh exited with status 1: gh: Not Found (HTTP 404)',
                 'quality run 4: no rerun',
@@ -157,6 +161,7 @@ return [
                 [],
                 static fn(int $runId): bool => true,
                 static function (int $runId): void {},
+                static fn(int $runId): bool => true,
                 static function (string $line) use (&$lines): void {
                     $lines[] = $line;
                 },
@@ -363,6 +368,56 @@ return [
             $continue($candidates, $head, static fn(): array => throw new RuntimeException('listing refused')),
         );
     },
+    'only a run\'s own lookup says it is gone, and a release run\'s jobs tell whether it started' =>
+        static function (): void {
+            $notFound = ['status' => 1, 'stdout' => '', 'stderr' => 'gh: Not Found (HTTP 404)'];
+            $api = static fn(array $answers): Closure => static function (string $path) use ($answers): array {
+                return $answers[$path] ?? throw new LogicException("unexpected {$path}");
+            };
+            $jobs = static fn(array $steps): array => [
+                'status' => 0,
+                'stdout' => json_encode(['jobs' => [['name' => 'release', 'steps' => $steps]]]),
+                'stderr' => '',
+            ];
+            same(true, RunnerRetry::runDeleted(9, $api(['actions/runs/9' => $notFound])));
+            same(false, RunnerRetry::runDeleted(9, $api(['actions/runs/9' => [
+                'status' => 0,
+                'stdout' => '{}',
+                'stderr' => '',
+            ]])));
+            same(false, RunnerRetry::runDeleted(9, $api(['actions/runs/9' => [
+                ...$notFound,
+                'stderr' => 'gh: Server Error (HTTP 502)',
+            ]])));
+            $jobsPath = 'actions/runs/9/jobs?per_page=100';
+            same(true, RunnerRetry::releaseStarted(9, $api([$jobsPath => $jobs([['name' => 'Set up job']])])));
+            same(false, RunnerRetry::releaseStarted(9, $api([$jobsPath => $jobs([])])));
+            // A deleted release run started nothing; a 404 for its jobs alone is an error.
+            same(false, RunnerRetry::releaseStarted(9, $api([$jobsPath => $notFound, 'actions/runs/9' => $notFound])));
+            same(
+                'release run 9: gh: Not Found (HTTP 404)',
+                throws(RuntimeException::class, static fn() => RunnerRetry::releaseStarted(9, $api([
+                    $jobsPath => $notFound,
+                    'actions/runs/9' => ['status' => 0, 'stdout' => '{}', 'stderr' => ''],
+                ])))->getMessage(),
+            );
+            throws(UnexpectedValueException::class, static fn() => RunnerRetry::releaseStarted(9, $api([$jobsPath => [
+                'status' => 0,
+                'stdout' => '{"message":"x"}',
+                'stderr' => '',
+            ]])));
+            // A broken listing of release runs is an error, not an empty one.
+            same([[
+                'id' => 1,
+                'status' => 'completed',
+            ]], RunnerRetry::releaseRuns('{"id":1,"status":"completed"}' . "\n"));
+            same([], RunnerRetry::releaseRuns(''));
+            same(
+                '1 line(s) of the listing of release runs held no run',
+                throws(UnexpectedValueException::class, static fn() => RunnerRetry::releaseRuns('{"id":1}'
+                . "\nnot json\n"))->getMessage(),
+            );
+        },
     'listed runs are split at line feeds alone' => static function (): void {
         // 😅 and ą end in byte 0x85, which an unanchored \R takes for a line break.
         $first = json_encode(['id' => 1, 'display_title' => 'fix 😅 ą'], JSON_UNESCAPED_UNICODE);
