@@ -63,45 +63,54 @@ if (!$sweep) {
         echo '::warning::', RunnerRetry::annotation("quality run {$runId}: " . trim($gone['stderr'])), "\n";
         exit(0);
     }
-    $outcome = RunnerRetry::retry(
-        $runId,
-        $repository,
-        $get,
-        $branchHead,
-        static function () use ($repository, $runId): bool {
-            $command = [
-                'gh',
-                'api',
-                '--method',
-                'POST',
-                "repos/{$repository}/actions/runs/{$runId}/rerun-failed-jobs",
-            ];
-            $result = Process::run($command);
-            if ($result['status'] === 0) {
-                return true;
-            }
-            // Someone reran the run after it was inspected: GitHub refuses a second rerun.
-            if (RunnerRetry::alreadyRunning($result['stdout'] . $result['stderr'])) {
-                return false;
-            }
-            throw new ProcessFailedStatus($command, $result['status'] ?? -1, $result['stderr']);
-        },
-        static fn() => $continueRelease($runId),
-        static fn(int $seconds) => sleep($seconds),
-    );
+    try {
+        $outcome = RunnerRetry::retry(
+            $runId,
+            $repository,
+            $get,
+            $branchHead,
+            static function () use ($repository, $runId): bool {
+                $command = [
+                    'gh',
+                    'api',
+                    '--method',
+                    'POST',
+                    "repos/{$repository}/actions/runs/{$runId}/rerun-failed-jobs",
+                ];
+                $result = Process::run($command);
+                if ($result['status'] === 0) {
+                    return true;
+                }
+                // Someone reran the run after it was inspected: GitHub refuses a second rerun.
+                if (RunnerRetry::alreadyRunning($result['stdout'] . $result['stderr'])) {
+                    return false;
+                }
+                throw new ProcessFailedStatus($command, $result['status'] ?? -1, $result['stderr']);
+            },
+            static fn() => $continueRelease($runId),
+            static fn(int $seconds) => sleep($seconds),
+        );
+    } catch (UnexpectedValueException $error) {
+        echo '::error::', RunnerRetry::annotation($error->getMessage()), "\n";
+        exit(1);
+    }
     echo $outcome, "\n";
     exit(0);
 }
 $print = static function (string $line): void {
     echo $line, "\n";
 };
-// Quality runs of the last day, every page of them: a run is listed by its creation, which can
-// precede its last attempt by hours of reruns. Only the fields the sweep reads are listed: no
-// title or other free text, so each line is a short JSON object, and one that does not decode
-// means the output itself is broken. A listing that cannot be read, or holds no readable run
-// at all, is an error that fails the sweep without holding back the rest of it.
+// A workflow's runs of the last day, every page of them: a run is listed by its creation, which
+// can precede its last attempt by hours of reruns. Only the fields the sweep reads are listed,
+// with no free text but the titles our own workflows set, so each line is a short JSON object,
+// and one that does not decode means the output itself is broken. A listing that cannot be
+// read, or holds no readable run at all, is an error that fails the sweep without holding back
+// the rest of it.
 $failures = 0;
-$listing = static function (string $what, string $filter, string $fields) use ($repository, &$failures): ?array {
+$listing = static function (string $what, string $workflow, string $filter, string $fields) use (
+    $repository,
+    &$failures,
+): ?array {
     try {
         ['runs' => $runs, 'skipped' => $skipped] = RunnerRetry::listedRuns(Process::output([
             'gh',
@@ -109,10 +118,10 @@ $listing = static function (string $what, string $filter, string $fields) use ($
             '--paginate',
             '--jq',
             ".workflow_runs[] | {{$fields}}",
-            "repos/{$repository}/actions/workflows/ci.yml/runs?{$filter}&per_page=100&created=%3E%3D"
+            "repos/{$repository}/actions/workflows/{$workflow}/runs?{$filter}per_page=100&created=%3E%3D"
                 . gmdate('Y-m-d\TH:i:s\Z', time() - (2 * RunnerRetry::SWEEP_WINDOW_SECONDS)),
         ]));
-    } catch (ProcessFailedStatus $error) {
+    } catch (RuntimeException $error) {
         echo '::error::', RunnerRetry::annotation("the listing of {$what}: {$error->getMessage()}"), "\n";
         $failures++;
         return null;
@@ -128,10 +137,18 @@ $listing = static function (string $what, string $filter, string $fields) use ($
     return $runs;
 };
 // Failed quality runs whose completion may never have started the retry job.
-$runs = $listing('failed quality runs', 'status=failure', 'id, name, status, conclusion, run_attempt, updated_at');
-if ($runs !== null) {
+$runs = $listing(
+    'failed quality runs',
+    'ci.yml',
+    'status=failure&',
+    'id, name, status, conclusion, run_attempt, updated_at',
+);
+// runner-retry runs of the same day: a failed run that one is queued or running for is left to it.
+$retries = $listing('runner-retry runs', 'runner-retry.yml', '', 'id, status, display_title');
+if ($runs !== null && $retries !== null) {
     $failures += RunnerRetry::sweep(
         RunnerRetry::sweepCandidates($runs, time()),
+        RunnerRetry::activeRetries($retries),
         static fn(int $runId): bool => RunnerRetry::needsRerun($runId, $repository, $get, $branchHead),
         // A dispatch by the default token still starts the workflow, unlike its other events.
         static fn(int $runId) => Process::check([
@@ -152,7 +169,8 @@ if ($runs !== null) {
 // Main push runs that passed on a rerun, whose release may have been left to nobody.
 $passed = $listing(
     'passed main runs',
-    'status=success&event=push&branch=main',
+    'ci.yml',
+    'status=success&event=push&branch=main&',
     'id, name, status, conclusion, run_attempt, updated_at, event, head_branch, head_sha',
 ) ?? [];
 $failures += RunnerRetry::continueReleases(

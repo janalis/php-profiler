@@ -22,26 +22,34 @@ fi
 # A package mirror can stall with no output: every apt-get command that reaches the network in a
 # workflow runs under retry-timeout.sh, each attempt long enough for a slow link since apt keeps
 # what an attempt fetched, and as root, so that its timeout can stop apt itself and not only sudo.
-# An install outside it is one from the downloaded cache alone. Each command of a line counts on
-# its own, and options may come anywhere.
-matches=$(git grep -nI 'apt-get' -- .github/workflows | awk '
-  {
-    text = $0
-    sub(/^[^:]*:[0-9]+:/, "", text)
-    sub(/^[[:space:]]*(-[[:space:]]*)?run:/, "", text)
-    count = split(text, commands, /&&|\|\||;|\|/)
-    for (i = 1; i <= count; i++) {
-      command = commands[i]
-      if (command !~ /apt-get/) continue
-      words = command
-      sub(/.*apt-get/, "", words)
-      if (words !~ /(^|[[:space:]])(update|install|upgrade|dist-upgrade|full-upgrade|dselect-upgrade|build-dep|source|download)([[:space:]]|$)/) continue
-      if (command ~ /^[[:space:]]*sudo scripts\/retry-timeout\.sh [0-9]+ [0-9]+ apt-get[[:space:]]/) continue
-      if (words ~ /(^|[[:space:]])install([[:space:]]|$)/ && words ~ /(^|[[:space:]])--no-download([[:space:]]|$)/) continue
-      print
-      next
-    }
-  }' || true)
+# An install outside it is one from the downloaded cache alone. Lines continued with a backslash
+# are joined, each command of a line counts on its own, and options may come anywhere.
+# /dev/null stands in for the files when there are none, so awk never reads its input.
+# shellcheck disable=SC2016 # The awk program's $ are awk's own.
+matches=$(git ls-files -z .github/workflows | xargs -0 awk '
+    FNR == 1 { joined = "" }
+    {
+      text = joined $0
+      if (text ~ /\\$/) {
+        joined = substr(text, 1, length(text) - 1) " "
+        next
+      }
+      joined = ""
+      line = text
+      sub(/^[[:space:]]*(-[[:space:]]*)?run:/, "", text)
+      count = split(text, commands, /&&|\|\||;|\||&/)
+      for (i = 1; i <= count; i++) {
+        command = commands[i]
+        if (command !~ /apt-get/) continue
+        words = command
+        sub(/.*apt-get/, "", words)
+        if (words !~ /(^|[[:space:]])(update|install|upgrade|dist-upgrade|full-upgrade|dselect-upgrade|build-dep|source|download|satisfy|changelog)([[:space:]]|$)/) continue
+        if (command ~ /^[[:space:]]*sudo[[:space:]]+scripts\/retry-timeout\.sh[[:space:]]+[0-9]+[[:space:]]+[0-9]+[[:space:]]+apt-get[[:space:]]/) continue
+        if (words ~ /(^|[[:space:]])install([[:space:]]|$)/ && words ~ /(^|[[:space:]])--no-download([[:space:]]|$)/) continue
+        print FILENAME ":" FNR ": " line
+        next
+      }
+    }' /dev/null)
 if [[ -n "$matches" ]]; then
   printf 'apt-get reaches the network without sudo retry-timeout.sh:\n%s\n' "$matches" >&2
   status=1
