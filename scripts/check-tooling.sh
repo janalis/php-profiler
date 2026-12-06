@@ -25,23 +25,18 @@ fi
 # An install outside it is one from the downloaded cache alone. Lines continued with a backslash
 # are joined, each command of a line counts on its own, and options may come anywhere.
 # A tracked file deleted from the working tree is skipped, as git grep would; /dev/null stands
-# in for the files when there are none, so awk never reads its input.
+# in for the files when there are none, so awk never reads its input. The list is read in full
+# first, so that a failure to list stops the check rather than passing it empty.
+listed=$(git -c core.quotePath=false ls-files .github/workflows)
 workflows=()
-while IFS= read -r -d '' workflow; do
-  if [[ -f "$workflow" ]]; then workflows+=("$workflow"); fi
-done < <(git ls-files -z .github/workflows)
+while IFS= read -r workflow; do
+  if [[ -n "$workflow" && -f "$workflow" ]]; then workflows+=("$workflow"); fi
+done <<< "$listed"
+# A file that ends inside a continued command has it checked as it stands.
 # shellcheck disable=SC2016 # The awk program's $ are awk's own.
 matches=$(awk '
-    FNR == 1 { joined = "" }
-    {
-      if (joined == "") start = FNR
-      text = joined $0
-      if (text ~ /\\$/) {
-        joined = substr(text, 1, length(text) - 1) " "
-        next
-      }
-      joined = ""
-      line = text
+    function check(text, file, line,    original, count, commands, i, command, words) {
+      original = text
       sub(/^[[:space:]]*(-[[:space:]]*)?run:/, "", text)
       count = split(text, commands, /&&|\|\||;|\||&/)
       for (i = 1; i <= count; i++) {
@@ -52,10 +47,26 @@ matches=$(awk '
         if (words !~ /(^|[[:space:]])(update|install|upgrade|dist-upgrade|full-upgrade|dselect-upgrade|build-dep|source|download|satisfy|changelog)([[:space:]]|$)/) continue
         if (command ~ /^[[:space:]]*sudo[[:space:]]+scripts\/retry-timeout\.sh[[:space:]]+[0-9]+[[:space:]]+[0-9]+[[:space:]]+apt-get[[:space:]]/) continue
         if (words ~ /(^|[[:space:]])install([[:space:]]|$)/ && words ~ /(^|[[:space:]])--no-download([[:space:]]|$)/) continue
-        print FILENAME ":" start ": " line
+        print file ":" line ": " original
+        return
+      }
+    }
+    FNR == 1 {
+      if (joined != "") check(joined, file, start)
+      joined = ""
+      file = FILENAME
+    }
+    {
+      if (joined == "") start = FNR
+      text = joined $0
+      if (text ~ /\\$/) {
+        joined = substr(text, 1, length(text) - 1) " "
         next
       }
-    }' /dev/null ${workflows[@]+"${workflows[@]}"})
+      joined = ""
+      check(text, file, start)
+    }
+    END { if (joined != "") check(joined, file, start) }' /dev/null ${workflows[@]+"${workflows[@]}"})
 if [[ -n "$matches" ]]; then
   printf 'apt-get reaches the network without sudo retry-timeout.sh:\n%s\n' "$matches" >&2
   status=1

@@ -156,8 +156,9 @@ final class RunnerRetry
      * release run is listed at main's head commit, whatever it was for. One that is queued or
      * running will continue it. A skipped one is a failed attempt's completion, which continued
      * nothing. A cancelled one whose job never started was displaced in the release's
-     * concurrency group; one cancelled once started was stopped by a person, whose choice
-     * stands. A failed one did run, and is left to a person.
+     * concurrency group. One whose job started is left to a person, as a failed one is, whether
+     * a person or GitHub stopped it: neither can be told apart, and repeating a release someone
+     * stopped is the worse mistake.
      *
      * @param list<array<string, mixed>> $releaseRuns
      * @param Closure(int): bool $started whether that release run's job started a step
@@ -184,9 +185,10 @@ final class RunnerRetry
      * Continues the release for the newest candidate at main's head, unless releaseContinued()
      * finds a release run for it, and returns how many errors there were: none or one. Only
      * main's head matters, since a newer commit's run releases from there; looking it up is
-     * left until there is a candidate. While another release run is queued or running, the
-     * dispatch waits for a later sweep: the release's concurrency group keeps one waiting run,
-     * and a new one would displace it.
+     * left until there is a candidate. While another release run is pending in the release's
+     * concurrency group, the dispatch waits for a later sweep: the group keeps one pending run,
+     * and a new one would displace it. One that is queued or running is ahead in the group, and
+     * a dispatch only waits behind it.
      *
      * @param list<array{id: int, head_sha: string, updated: int}> $candidates as
      *     continuationCandidates() gives them
@@ -220,10 +222,8 @@ final class RunnerRetry
                     break;
                 }
                 foreach ($releases as $release) {
-                    if (($release['status'] ?? 'completed') !== 'completed') {
-                        $print(
-                            "quality run {$runId}: release left for a later sweep, another one is queued or running",
-                        );
+                    if (($release['status'] ?? null) === 'pending') {
+                        $print("quality run {$runId}: release left for a later sweep, another one is pending");
                         break 2;
                     }
                 }
