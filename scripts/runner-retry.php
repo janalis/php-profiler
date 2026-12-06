@@ -57,10 +57,15 @@ $continueRelease = static fn(int $runId) => Process::check([
 ]);
 if (!$sweep) {
     $runId = (int) $positionals[1];
-    // A run deleted since a sweep inspected it, before this job ran, is nothing to retry.
-    $gone = Process::run(['gh', 'api', "repos/{$repository}/actions/runs/{$runId}", '--jq', '.id']);
-    if ($gone['status'] !== 0 && RunnerRetry::runGone($gone['stderr'])) {
-        echo '::warning::', RunnerRetry::annotation("quality run {$runId}: " . trim($gone['stderr'])), "\n";
+    // A run deleted since a sweep inspected it, before this job ran or while it waited, is
+    // nothing to retry. Only its own lookup tells: another call's 404 is an error.
+    $gone = static function () use ($repository, $runId): ?string {
+        $lookup = Process::run(['gh', 'api', "repos/{$repository}/actions/runs/{$runId}", '--jq', '.id']);
+        return $lookup['status'] !== 0 && RunnerRetry::runGone($lookup['stderr']) ? trim($lookup['stderr']) : null;
+    };
+    $deleted = $gone();
+    if ($deleted !== null) {
+        echo '::warning::', RunnerRetry::annotation("quality run {$runId}: {$deleted}"), "\n";
         exit(0);
     }
     try {
@@ -91,12 +96,11 @@ if (!$sweep) {
             static fn(int $seconds) => sleep($seconds),
         );
     } catch (Throwable $error) {
-        // A run deleted while the job waited for its rerun is nothing left to retry.
         $message = $error->getMessage();
         $message = RunnerRetry::annotation(
             str_starts_with($message, "quality run {$runId}") ? $message : "quality run {$runId}: {$message}",
         );
-        if (RunnerRetry::runGone($message)) {
+        if (RunnerRetry::runGone($message) && $gone() !== null) {
             echo "::warning::{$message}\n";
             exit(0);
         }
@@ -192,17 +196,33 @@ $failures += RunnerRetry::continueReleases(
         }
         return $head;
     },
-    static fn(): array => RunnerRetry::listedRuns(Process::output([
-        'gh',
-        'api',
-        '--paginate',
-        '--jq',
-        '.workflow_runs[] | {id, display_title, status, conclusion}',
-        "repos/{$repository}/actions/workflows/release.yml/runs?per_page=100&created=%3E%3D"
-            . gmdate('Y-m-d\TH:i:s\Z', time() - (2 * RunnerRetry::SWEEP_WINDOW_SECONDS)),
-    ]))['runs'],
-    static function (int $releaseRunId) use ($get): bool {
-        $jobs = $get("actions/runs/{$releaseRunId}/jobs?per_page=100");
+    static function () use ($repository): array {
+        ['runs' => $runs, 'skipped' => $skipped] = RunnerRetry::listedRuns(Process::output([
+            'gh',
+            'api',
+            '--paginate',
+            '--jq',
+            '.workflow_runs[] | {id, display_title, status, conclusion}',
+            "repos/{$repository}/actions/workflows/release.yml/runs?per_page=100&created=%3E%3D"
+                . gmdate('Y-m-d\TH:i:s\Z', time() - (2 * RunnerRetry::SWEEP_WINDOW_SECONDS)),
+        ]));
+        // A broken listing must not read as no release at all, which would dispatch one.
+        if ($skipped > 0) {
+            throw new UnexpectedValueException("{$skipped} line(s) of the listing of release runs held no run");
+        }
+        return $runs;
+    },
+    static function (int $releaseRunId) use ($repository): bool {
+        $command = ['gh', 'api', "repos/{$repository}/actions/runs/{$releaseRunId}/jobs?per_page=100"];
+        $result = Process::run($command);
+        // A release run deleted since the listing ran nothing that would hold a dispatch back.
+        if ($result['status'] !== 0) {
+            if (RunnerRetry::runGone($result['stderr'])) {
+                return false;
+            }
+            throw new ProcessFailedStatus($command, $result['status'] ?? -1, $result['stderr']);
+        }
+        $jobs = json_decode($result['stdout'], true, flags: JSON_THROW_ON_ERROR);
         if (!is_array($jobs) || !is_array($jobs['jobs'] ?? null)) {
             throw new UnexpectedValueException("release run {$releaseRunId}: no jobs to inspect");
         }

@@ -329,12 +329,21 @@ return [
         ));
         // A release a person cancelled once it ran stays cancelled.
         same([0, [], []], $continue($candidates, $head, static fn(): array => [$release(3, 'cancelled', 51)]));
-        // Another queued or running release would be displaced by a dispatch: a later sweep does it.
-        same([0, [], ['quality run 3: release left for a later sweep, another one is queued or running']], $continue(
+        // A pending release would be displaced by a dispatch: a later sweep does it. One queued
+        // or running is ahead in the group, and the dispatch waits behind it.
+        $pending = [...$release(8, null), 'status' => 'pending'];
+        same([0, [], ['quality run 3: release left for a later sweep, another one is pending']], $continue(
             $candidates,
             $head,
-            static fn(): array => [$release(8, null), $release(3, 'cancelled', 50)],
+            static fn(): array => [$pending, $release(3, 'cancelled', 50)],
         ));
+        foreach (['queued', 'in_progress'] as $status) {
+            same([0, [3], ['quality run 3: passed; release continued']], $continue(
+                $candidates,
+                $head,
+                static fn(): array => [[...$release(8, null), 'status' => $status], $release(3, 'cancelled', 50)],
+            ));
+        }
         same([0, [], []], $continue([$candidates[0]], $head, static fn(): array => []));
         // No candidate needs no lookup; a failed lookup is an error, not a newer commit.
         same(
