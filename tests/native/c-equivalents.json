@@ -308,7 +308,7 @@
     }
   },
   "dependency_sha256": {
-    "Cargo.lock": "cde6e87229a9f656859f9e846b488e4e6b214b84c5f554094d5e70907ab2cdd2",
+    "Cargo.lock": "d712297c00f7d80d13182a6c6eb194dfdb16386ce6748133c49acd9cfb67301c",
     "Cargo.toml": "5b0a38830fe958ad7a9b2d8c8c9c890e77a45196533364d2d84027424ff16ccf",
     "crates/php-profiler/Cargo.toml": "e7c9dfb152bcdf04c94b595fa4ac9f8f0b64ad874327c0b1dae550e26f825e95",
     "crates/php-profiler/build.rs": "00165c497fd772e9612c31e718d4f0823c09bdf609b1999301fce06b3068bee2",
@@ -325,7 +325,7 @@
     "crates/profiler-core/src/sampling.rs": "6bf87bb08da581363024d029fd1ab5f015bb0d1621865b51f67cb99ef9f55127",
     "crates/profiler-core/src/serialization.rs": "ef0c7e32063bdff9b06da9eb509b3d5cbf0cbd18e6b54ff44a92a0731c8cff5a",
     "crates/profiler-core/src/storage.rs": "4565c684d24f45c1d9f449595bad8f5eab43fd1dae42ed4497c6ec80f30936f4",
-    "docs/mutation-equivalence.md": "9e386f35d1f2dd7c86f39eb5b443cbec21b0a64829a18fc6fe23365592d9a09d",
+    "docs/mutation-equivalence.md": "44d2dfaca00e8c88fd6c79050887264270bc08c7791aeab4f928a0d75cf2542a",
     "scripts/c-mutation-tests.sh": "fcce09b847b50ba000f7eeafed3cb3ec7953c21a407a638b7304def38d779b1e",
     "scripts/link-native-faults.sh": "8b1ab21bce21fee7712239cc24b81f9be8178ea88c09ab9e1e17a4dc0f93bfe5",
     "scripts/native-bailout-tests.php": "97d12d82b1ac8df1a3f9fea2d363683a8af0d57670a9327de81b298ee3a36c79",

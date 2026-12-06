@@ -909,3 +909,13 @@ the Off `worker-materialize` and `worker-end` runs now clears its mark when the 
 A hook entered with the fatal error pending counts only if it leaves by the bailout that raises
 it. A hook that returns, leaving a later bailout to raise the error, no longer satisfies the
 check. No compile command, context or equivalent changed; dependency hashes renew.
+
+## 2026-12-06 cc 1.12.0
+
+`cc`, which `build.rs` uses to compile the bridge and sampling C sources, moves from 1.11.3 to
+1.12.0, and its `find-msvc-tools` dependency from 0.1.15 to 0.1.16. The one change on this
+path is that `cc` now passes `CPPFLAGS` to C compiles; neither the repository nor the C
+mutation image sets `CPPFLAGS`, so the compile command is unchanged. The other changes are
+MSVC and Windows only. No first-party source, compile command, fixture symbol, context or
+equivalent changed. Only the `Cargo.lock` and documentation dependency hashes renew. The NTS
+and ZTS C mutation runs must still classify the same equivalents and kill every other mutant.
