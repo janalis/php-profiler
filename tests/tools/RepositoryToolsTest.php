@@ -79,6 +79,26 @@ return [
                 same($expected, $result['status'], $path . ': ' . $result['stderr']);
             }
         },
+    'the apt-get check skips deleted workflows and names where a command starts' => static function (): void {
+        $root = temporaryDirectory();
+        writeFile(
+            $root . '/scripts/check-tooling.sh',
+            (string) file_get_contents(ROOT . '/scripts/check-tooling.sh'),
+            0o755,
+        );
+        writeFile($root . '/.github/workflows/gone.yml', "      - run: sudo apt-get update\n");
+        writeFile(
+            $root . '/.github/workflows/kept.yml',
+            "jobs:\n  x:\n    steps:\n      - run: |\n          sudo apt-get \\\n            -y \\\n            install x\n",
+        );
+        Process::check(['git', '-C', $root, 'init', '-q']);
+        Process::check(['git', '-C', $root, 'add', '.']);
+        unlink($root . '/.github/workflows/gone.yml');
+        $result = Process::run([$root . '/scripts/check-tooling.sh']);
+        same(1, $result['status'], $result['stderr']);
+        same(false, str_contains($result['stderr'], 'gone.yml'), $result['stderr']);
+        same(true, str_contains($result['stderr'], '.github/workflows/kept.yml:5: '), $result['stderr']);
+    },
     'conventional titles' => static function (): void {
         $cases = [
             'fix(api): isolate requests' => true,
