@@ -4,6 +4,10 @@ All notable changes are documented here using Semantic Versioning. See the READM
 
 ## [Unreleased]
 
+### Changed
+
+- The native extension is built with cc 1.12.0 (from 1.11.3), the Rust build dependency that compiles its C sources; the extension's behaviour and C sources are unchanged, and the native mutation equivalence audit was renewed for it.
+
 ### Release note corrections
 
 - alpha.22's published notes omitted its fixes: a deferred fatal error is raised before other extensions' VM interrupt handlers again, so an async signal handler cannot run user code after it (alpha.21 ran those handlers first); and every early return of the FrankenPHP worker wrapper on a deferred fatal error is `false`, keeping `frankenphp_handle_request()`'s `bool` type.
