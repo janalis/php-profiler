@@ -4,6 +4,12 @@ All notable changes are documented here using Semantic Versioning. See the READM
 
 ## [Unreleased]
 
+## [0.1.0-alpha.24] - 2026-12-07
+
+### Commits
+
+- fix(deps): ship the native extension built with cc 1.12.0 (#141)
+
 ### Changed
 
 - The native extension is built with cc 1.12.0 (from 1.11.3), the Rust build dependency that compiles its C sources; the extension's behaviour and C sources are unchanged, and the native mutation equivalence audit was renewed for it.
