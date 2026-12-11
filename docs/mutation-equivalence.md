@@ -938,3 +938,12 @@ The other changes are MSVC, CUDA, Windows or CodeView only. No first-party sourc
 fixture symbol, context or equivalent changed. Only the `Cargo.lock` and documentation dependency
 hashes renew. The NTS and ZTS C mutation runs must still classify the same equivalents and kill
 every other mutant.
+
+## 2026-12-11 serde_json 1.0.157
+
+`serde_json` moves from 1.0.154 to 1.0.157: arbitrary-precision numbers from `Value`, buffered
+`Display` writes, an error message for map keys, and `RawValue` validation. The Rust crates use
+it to serialize profiles. `build.rs` and the C sources do not use it. No first-party source,
+compile command, fixture symbol, context or equivalent changed. Only the `Cargo.lock` and
+documentation dependency hashes renew. The NTS and ZTS C mutation runs must still classify the
+same equivalents and kill every other mutant.
