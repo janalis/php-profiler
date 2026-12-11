@@ -919,3 +919,22 @@ mutation image sets `CPPFLAGS`, so the compile command is unchanged. The other c
 MSVC and Windows only. No first-party source, compile command, fixture symbol, context or
 equivalent changed. Only the `Cargo.lock` and documentation dependency hashes renew. The NTS
 and ZTS C mutation runs must still classify the same equivalents and kill every other mutant.
+
+## 2026-12-11 cc 1.13.0
+
+`cc` moves from 1.12.0 to 1.13.0, and its `find-msvc-tools` dependency from 0.1.16 to 0.1.18.
+On the Linux path that compiles the bridge and sampling C sources, the changes are:
+- `RUSTFLAGS` are inherited only when compiling for Cargo's target. `build.rs` always compiles
+  for that target.
+- `-Cdwarf-version` is forwarded only when debug info is on. It is on: the compile commands keep
+  `-g -gdwarf-4`.
+- An empty `CROSS_COMPILE` means no prefix, and `Build::env` keeps the last value of a variable.
+  Neither the repository nor the C mutation image sets `CROSS_COMPILE`, and `build.rs` does not
+  call `Build::env`.
+- Object names now match `OUT_DIR` and `CARGO_MANIFEST_DIR` by path component. This changes
+  where objects are written, not how they are compiled.
+
+The other changes are MSVC, CUDA, Windows or CodeView only. No first-party source, compile command,
+fixture symbol, context or equivalent changed. Only the `Cargo.lock` and documentation dependency
+hashes renew. The NTS and ZTS C mutation runs must still classify the same equivalents and kill
+every other mutant.
