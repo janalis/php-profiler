@@ -956,3 +956,13 @@ longer carry `#[automatically_derived]`, and `serde`'s `rust-version` now matche
 sources do not use it. No first-party source, compile command, fixture symbol, context or
 equivalent changed. Only the `Cargo.lock` and documentation dependency hashes renew. The NTS and
 ZTS C mutation runs must still classify the same equivalents and kill every other mutant.
+
+## 2026-12-18 cc 1.14.0
+
+`cc` moves from 1.13.0 to 1.14.0. The one change that could reach the Linux path compiling the
+bridge and sampling C sources is `Build::include_external`, a new method that adds `-isystem`
+directories. `build.rs` does not call it, so its `include` directories and compile commands are
+unchanged. The other changes are MSVC, Windows, Emscripten or powerpc64 target parsing, and
+benchmarks. No first-party source, compile command, fixture symbol, context or equivalent
+changed. Only the `Cargo.lock` and documentation dependency hashes renew. The NTS and ZTS C
+mutation runs must still classify the same equivalents and kill every other mutant.
