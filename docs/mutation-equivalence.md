@@ -947,3 +947,12 @@ it to serialize profiles. `build.rs` and the C sources do not use it. No first-p
 compile command, fixture symbol, context or equivalent changed. Only the `Cargo.lock` and
 documentation dependency hashes renew. The NTS and ZTS C mutation runs must still classify the
 same equivalents and kill every other mutant.
+
+## 2026-12-18 serde 1.0.230
+
+`serde`, `serde_core` and `serde_derive` move from 1.0.229 to 1.0.230. Derived inherent impls no
+longer carry `#[automatically_derived]`, and `serde`'s `rust-version` now matches
+`serde_derive`'s (1.71). `profiler-core` uses `serde` to serialize profiles. `build.rs` and the C
+sources do not use it. No first-party source, compile command, fixture symbol, context or
+equivalent changed. Only the `Cargo.lock` and documentation dependency hashes renew. The NTS and
+ZTS C mutation runs must still classify the same equivalents and kill every other mutant.
