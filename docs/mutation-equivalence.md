@@ -966,3 +966,15 @@ unchanged. The other changes are MSVC, Windows, Emscripten or powerpc64 target p
 benchmarks. No first-party source, compile command, fixture symbol, context or equivalent
 changed. Only the `Cargo.lock` and documentation dependency hashes renew. The NTS and ZTS C
 mutation runs must still classify the same equivalents and kill every other mutant.
+
+## 2026-12-25 cc 1.15.0
+
+`cc` moves from 1.14.0 to 1.15.0. A diff of the two published crates shows one code change that is
+built on the path compiling the bridge and sampling C sources: a failed cross-compile with Clang
+may print an extra warning about missing target headers. It is printed only after the compiler has
+failed, and it changes no compiler argument. The other code change, tolerating a failure to watch
+for a child's exit, is behind the `parallel` feature. `cargo tree` shows that feature off for the
+Linux and macOS targets; only `zstd-sys`, which neither target builds, asks for it. The rest is
+documentation. No first-party source, compile command, fixture symbol, context or equivalent
+changed. Only the `Cargo.lock` and documentation dependency hashes renew. The NTS and ZTS C
+mutation runs must still classify the same equivalents and kill every other mutant.
