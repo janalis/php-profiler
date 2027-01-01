@@ -978,3 +978,18 @@ Linux and macOS targets; only `zstd-sys`, which neither target builds, asks for 
 documentation. No first-party source, compile command, fixture symbol, context or equivalent
 changed. Only the `Cargo.lock` and documentation dependency hashes renew. The NTS and ZTS C
 mutation runs must still classify the same equivalents and kill every other mutant.
+
+## 2027-01-01 cc 1.16.0
+
+`cc` moves from 1.15.0 to 1.16.0. A diff of the two published crates shows two behavior changes
+that can run when the bridge and sampling C sources are built on Linux or macOS. Compiler
+diagnostics that are not valid UTF-8 are now printed with replacement characters, which changes
+only the build output. Outside Windows, `ar` now receives up to 64 KiB of object paths per call
+instead of 4000 bytes. That happens after compilation, and `build.rs` passes only a handful of
+objects, which already fit in one call. The `-m<feature>` flags moved to a block of their own, with
+the same condition and order for GCC and Clang. The compile step now drops a library search path,
+but only for Mac Catalyst. The target table gains only `wasm32-webp2`. The other changes are
+MSVC, clang-cl, bare-metal RISC-V and documentation. No first-party source, compile command,
+fixture symbol, context or equivalent changed. Only the `Cargo.lock` and documentation dependency
+hashes renew. The NTS and ZTS C mutation runs must still classify the same equivalents and kill
+every other mutant.
